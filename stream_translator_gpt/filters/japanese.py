@@ -55,7 +55,7 @@ def japanese_filter(text: str):
             print('filter', text)
             return ''
 
-    if clean_text in HALLUCINATION_SENTENCES or len(clean_text) < 3:
+    if clean_text in HALLUCINATION_SENTENCES or len(clean_text) < 2:
         print('filter', text)
         return ''
 
