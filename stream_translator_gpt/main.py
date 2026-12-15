@@ -7,7 +7,6 @@ import shutil
 import signal
 import sys
 import time
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
@@ -45,7 +44,7 @@ class Config:
     """Stream format code, this parameter will be passed directly to yt-dlp. You can get the list of available format
     codes by "yt-dlp {url} -F"."""
 
-    list_format: Annotated[bool, tyro.conf.FlagCreatePairsOff] = False
+    list_format: Annotated[bool, tyro.conf.FlagCreatePairsOff, tyro.conf.arg(aliases=['--list-formats'])] = False
     """Print all available formats then exit."""
 
     cookies: str | None = None
@@ -53,6 +52,9 @@ class Config:
 
     input_proxy: str | None = None
     """Use the specified HTTP/HTTPS/SOCKS proxy for yt-dlp, e.g. http://127.0.0.1:7890."""
+
+    manifest_proxy_interval: float = 2.0
+    """Minimum interval in seconds between upstream HLS manifest requests made by FFmpeg."""
 
     device_index: int | None = None
     """The index of the device that needs to be recorded. If not set, the system default recording device will be
@@ -280,6 +282,7 @@ def run(config: Config):
                     format=config.format,
                     cookies=config.cookies,
                     proxy=config.input_proxy,
+                    manifest_proxy_interval=config.manifest_proxy_interval,
                 )
             else:
                 return LocalFileAudioGetter(file_path=config.url)
@@ -476,15 +479,6 @@ def _print_audio_devices():
     pyaudio.terminate()
 
 
-def _print_stream_formats(config: Config):
-    cmd = [sys.executable, '-m', 'yt_dlp', config.url, '-F']
-    if config.cookies:
-        cmd.extend(['--cookies', config.cookies])
-    if config.input_proxy:
-        cmd.extend(['--proxy', config.input_proxy])
-    subprocess.run(cmd)
-
-
 def _check_ffmpeg(config: Config):
     if config.url.lower() != 'device' and not shutil.which('ffmpeg'):
         if platform.system() == 'Windows':
@@ -634,8 +628,8 @@ def cli():
         _print_audio_devices()
         return
     if config.list_format:
-        _print_stream_formats(config)
-        return
+        from .stream_source import run_yt_dlp
+        sys.exit(run_yt_dlp(config.url, config.cookies, config.input_proxy))
 
     _check_ffmpeg(config)
     _validate_and_normalize(config)

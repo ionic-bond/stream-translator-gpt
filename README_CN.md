@@ -159,9 +159,10 @@ stream-translator-gpt URL [OPTIONS]
 | `--proxy`                          |                                | 为所有未单独设置的 --*-proxy 选项统一设置代理。同时会设置 http_proxy 环境变量。                                                                                               |
 | **输入选项**                       |
 | `--format`                         | ba/wa*                         | 流格式代码，此参数会直接传给 yt-dlp。可通过 `yt-dlp {url} -F` 获取可用格式列表。                                                                                              |
-| `--list-format`                    |                                | 打印所有可用格式后退出。                                                                                                                                                      |
+| `--list-format`, `--list-formats`  |                                | 打印所有可用格式后退出。                                                                                                                                                      |
 | `--cookies`                        |                                | 用于打开会员限定直播，此参数会直接传给 yt-dlp。                                                                                                                               |
 | `--input-proxy`                    |                                | 为 yt-dlp 指定 HTTP/HTTPS/SOCKS 代理，例如 http://127.0.0.1:7890。                                                                                                            |
+| `--manifest-proxy-interval`        | 2.0                            | 限制 FFmpeg 获取 HLS manifest 的最小间隔，单位为秒。设置为 0 可关闭此限制。                                                                                                  |
 | `--device-index`                   |                                | 需要录制的设备编号。不设置时使用系统默认录音设备。                                                                                                                            |
 | `--list-devices`                   |                                | 打印所有音频设备信息后退出。                                                                                                                                                  |
 | `--device-recording-interval`      | 0.5                            | 录制间隔越短延迟越低，但会增加 CPU 占用。建议设置在 0.1 到 1.0 之间。                                                                                                         |

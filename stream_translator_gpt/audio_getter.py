@@ -1,13 +1,6 @@
-import os
 import platform
 import queue
-import shutil
-import signal
-import subprocess
 import sys
-import tempfile
-import threading
-import time
 
 import ffmpeg
 import numpy as np
@@ -23,7 +16,7 @@ def _log_abnormal_process_exit(name, process):
 
 
 def _read_ffmpeg_loop(ffmpeg_process, byte_size: int, output_queue):
-    while ffmpeg_process.poll() is None:
+    while True:
         in_bytes = ffmpeg_process.stdout.read(byte_size)
         if not in_bytes:
             break
@@ -33,87 +26,35 @@ def _read_ffmpeg_loop(ffmpeg_process, byte_size: int, output_queue):
         output_queue.put(audio)
 
 
-def _transport(ytdlp_proc, ffmpeg_proc, cleanup_started):
-    while (ytdlp_proc.poll() is None) and (ffmpeg_proc.poll() is None):
-        try:
-            chunk = ytdlp_proc.stdout.read(1024)
-            ffmpeg_proc.stdin.write(chunk)
-        except (BrokenPipeError, OSError):
-            pass
-    if not cleanup_started.is_set():
-        _log_abnormal_process_exit('yt-dlp', ytdlp_proc)
-        _log_abnormal_process_exit('ffmpeg', ffmpeg_proc)
-    ytdlp_proc.kill()
-    ffmpeg_proc.kill()
-
-
-def _open_stream(url: str, format: str, cookies: str, proxy: str, cwd: str):
-    cmd = [
-        sys.executable, '-m', 'yt_dlp', url, '-f', format, '-o', '-', '-q', '--downloader-args',
-        'ffmpeg:-loglevel error'
-    ]
-    if cookies:
-        cmd.extend(['--cookies', cookies])
-    if proxy:
-        cmd.extend(['--proxy', proxy])
-    ytdlp_process = subprocess.Popen(cmd, stdout=subprocess.PIPE, cwd=cwd)
-
-    try:
-        ffmpeg_process = (ffmpeg.input('pipe:', loglevel='error').output('pipe:',
-                                                                         format='f32le',
-                                                                         acodec='pcm_f32le',
-                                                                         ac=1,
-                                                                         ar=SAMPLE_RATE).run_async(pipe_stdin=True,
-                                                                                                   pipe_stdout=True))
-    except ffmpeg.Error as e:
-        raise RuntimeError(f'Failed to load audio: {e.stderr.decode()}') from e
-
-    cleanup_started = threading.Event()
-    thread = threading.Thread(target=_transport, args=(ytdlp_process, ffmpeg_process, cleanup_started))
-    thread.start()
-    return ffmpeg_process, ytdlp_process, cleanup_started
-
-
 class StreamAudioGetter(LoopWorkerBase):
 
-    def __init__(self, url: str, format: str, cookies: str, proxy: str) -> None:
+    def __init__(self, url: str, format: str, cookies: str, proxy: str,
+                 manifest_proxy_interval: float = 2.0) -> None:
         self.url = url
         self.format = format
         self.cookies = cookies
         self.proxy = proxy
-        self.temp_dir = tempfile.mkdtemp()
+        self.manifest_proxy_interval = manifest_proxy_interval
         self.ffmpeg_process = None
-        self.ytdlp_process = None
-        self.cleanup_started = None
-        self.byte_size = round(SAMPLES_PER_FRAME * 4)  # Factor 4 comes from float32 (4 bytes per sample)
-
-    def __del__(self):
-        if hasattr(self, 'temp_dir') and os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
+        self.byte_size = SAMPLES_PER_FRAME * 4
 
     def _exit_handler(self, signum, frame):
-        if self.cleanup_started:
-            self.cleanup_started.set()
         if self.ffmpeg_process:
             self.ffmpeg_process.kill()
-        if self.ytdlp_process:
-            self.ytdlp_process.kill()
-        if hasattr(self, 'temp_dir') and os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
         sys.exit(0)
 
     def loop(self, output_queue: queue.SimpleQueue[np.ndarray]):
-        print(f'{INFO}Opening stream: {self.url}')
-        self.ffmpeg_process, self.ytdlp_process, self.cleanup_started = _open_stream(
-            self.url, self.format, self.cookies, self.proxy, self.temp_dir)
-        _read_ffmpeg_loop(self.ffmpeg_process, self.byte_size, output_queue)
+        from .stream_source import run_yt_dlp
 
-        self.cleanup_started.set()
-        self.ffmpeg_process.kill()
-        if self.ytdlp_process:
-            self.ytdlp_process.kill()
-        if hasattr(self, 'temp_dir') and os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
+        def read_audio(process):
+            self.ffmpeg_process = process
+            _read_ffmpeg_loop(process, self.byte_size, output_queue)
+            process.wait()
+            _log_abnormal_process_exit('ffmpeg', process)
+
+        print(f'{INFO}Opening stream: {self.url}')
+        run_yt_dlp(self.url, self.cookies, self.proxy, format=self.format, read_audio=read_audio,
+                   manifest_proxy_interval=self.manifest_proxy_interval)
         output_queue.put(None)
 
 
