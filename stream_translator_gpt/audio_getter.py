@@ -28,8 +28,7 @@ def _read_ffmpeg_loop(ffmpeg_process, byte_size: int, output_queue):
 
 class StreamAudioGetter(LoopWorkerBase):
 
-    def __init__(self, url: str, format: str, cookies: str, proxy: str,
-                 manifest_proxy_interval: float = 2.0) -> None:
+    def __init__(self, url: str, format: str, cookies: str, proxy: str, manifest_proxy_interval: float = 2.0) -> None:
         self.url = url
         self.format = format
         self.cookies = cookies
@@ -53,7 +52,11 @@ class StreamAudioGetter(LoopWorkerBase):
             _log_abnormal_process_exit('ffmpeg', process)
 
         print(f'{INFO}Opening stream: {self.url}')
-        run_yt_dlp(self.url, self.cookies, self.proxy, format=self.format, read_audio=read_audio,
+        run_yt_dlp(self.url,
+                   self.cookies,
+                   self.proxy,
+                   format=self.format,
+                   read_audio=read_audio,
                    manifest_proxy_interval=self.manifest_proxy_interval)
         output_queue.put(None)
 

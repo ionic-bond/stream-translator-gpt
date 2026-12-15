@@ -82,6 +82,7 @@ def _relay(ydl, url, headers, interval):
 def _download_to_pipe(ydl, downloader, info, pipe):
     # Keep yt-dlp's native HTTP range requests and fragment handling without redirecting sys.stdout.
     class PipeDownloader(downloader):
+
         def sanitize_open(self, filename, mode):
             if filename == '-':
                 return pipe, filename
@@ -147,7 +148,9 @@ def _open_stream(ydl, info, interval):
 
 
 def run_yt_dlp(url, cookies, proxy, *, format=None, read_audio=None, manifest_proxy_interval=0):
+
     class AudioPP(PostProcessor):
+
         def run(self, info):
             with _open_stream(self._downloader, info, manifest_proxy_interval) as process:
                 read_audio(process)
