@@ -32,7 +32,36 @@ def _absolute_urls(data, url):
 @contextmanager
 def _relay(ydl, url, headers, interval):
     lock = threading.Lock()
-    last_request = None
+    stop_event = threading.Event()
+    ready_event = threading.Event()
+    manifest = None
+    manifest_error = None
+
+    def update_manifest():
+        nonlocal manifest, manifest_error
+        while not stop_event.is_set():
+            new_manifest = None
+            new_error = None
+            try:
+                with ydl.urlopen(Request(url, headers=headers)) as response:
+                    new_manifest = _absolute_urls(response.read(), response.url)
+            except HTTPError as error:
+                error.close()
+                ydl.report_warning(f'HLS manifest request failed with HTTP {error.status}')
+                new_error = error.status
+            except RequestError as error:
+                ydl.report_warning(str(error))
+                new_error = 502
+
+            with lock:
+                if new_manifest is not None:
+                    manifest = new_manifest
+                    manifest_error = None
+                else:
+                    manifest_error = new_error
+            ready_event.set()
+            if stop_event.wait(interval):
+                break
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -41,29 +70,16 @@ def _relay(ydl, url, headers, interval):
             pass
 
         def do_GET(self):
-            nonlocal last_request
             if self.path != '/index.m3u8':
                 self.send_error(404)
                 return
 
             with lock:
-                if last_request is not None:
-                    delay = last_request + interval - time.monotonic()
-                    if delay > 0:
-                        time.sleep(delay)
-                last_request = time.monotonic()
-                try:
-                    with ydl.urlopen(Request(url, headers=headers)) as response:
-                        data = _absolute_urls(response.read(), response.url)
-                except HTTPError as error:
-                    error.close()
-                    ydl.report_warning(f'HLS manifest request failed with HTTP {error.status}')
-                    self.send_error(error.status)
-                    return
-                except RequestError as error:
-                    ydl.report_warning(str(error))
-                    self.send_error(502)
-                    return
+                data = manifest
+                error = manifest_error
+            if data is None:
+                self.send_error(error or 502)
+                return
 
             self.send_response(200)
             self.send_header('Content-Type', 'application/vnd.apple.mpegurl')
@@ -72,10 +88,13 @@ def _relay(ydl, url, headers, interval):
             self.wfile.write(data)
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        start_daemon_thread(update_manifest)
+        ready_event.wait()
         start_daemon_thread(server.serve_forever)
         try:
             yield f'http://127.0.0.1:{server.server_port}/index.m3u8'
         finally:
+            stop_event.set()
             server.shutdown()
 
 
