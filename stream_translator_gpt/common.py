@@ -80,6 +80,7 @@ def is_ip_host(url: str):
 
 class ClientPool:
     verify_ssl = True
+    _lock = threading.Lock()
 
     @classmethod
     def _should_verify_ssl(cls, base_url):
@@ -172,35 +173,41 @@ class ClientPool:
 
     @classmethod
     def get_openai_client(cls):
-        if not cls._openai_clients:
-            return None
-        client = cls._openai_clients[cls._openai_index]
-        cls._openai_index = (cls._openai_index + 1) % len(cls._openai_clients)
-        return client
+        with cls._lock:
+            if not cls._openai_clients:
+                return None
+            client = cls._openai_clients[cls._openai_index]
+            cls._openai_index = (cls._openai_index + 1) % len(cls._openai_clients)
+            return client
 
     @classmethod
     def get_openai_transcription_client(cls):
-        if not cls._openai_transcription_clients:
-            return None
-        client = cls._openai_transcription_clients[cls._openai_transcription_index]
-        cls._openai_transcription_index = (cls._openai_transcription_index + 1) % len(cls._openai_transcription_clients)
-        return client
+        with cls._lock:
+            if not cls._openai_transcription_clients:
+                return None
+            client = cls._openai_transcription_clients[cls._openai_transcription_index]
+            cls._openai_transcription_index = (cls._openai_transcription_index + 1) % len(
+                cls._openai_transcription_clients)
+            return client
 
     @classmethod
     def get_google_client(cls):
-        if not cls._google_clients:
-            return None
-        client = cls._google_clients[cls._google_index]
-        cls._google_index = (cls._google_index + 1) % len(cls._google_clients)
-        return client
+        with cls._lock:
+            if not cls._google_clients:
+                return None
+            client = cls._google_clients[cls._google_index]
+            cls._google_index = (cls._google_index + 1) % len(cls._google_clients)
+            return client
 
     @classmethod
     def get_gemini_transcription_client(cls):
-        if not cls._gemini_transcription_clients:
-            return None
-        client = cls._gemini_transcription_clients[cls._gemini_transcription_index]
-        cls._gemini_transcription_index = (cls._gemini_transcription_index + 1) % len(cls._gemini_transcription_clients)
-        return client
+        with cls._lock:
+            if not cls._gemini_transcription_clients:
+                return None
+            client = cls._gemini_transcription_clients[cls._gemini_transcription_index]
+            cls._gemini_transcription_index = (cls._gemini_transcription_index + 1) % len(
+                cls._gemini_transcription_clients)
+            return client
 
 
 def is_url(address):

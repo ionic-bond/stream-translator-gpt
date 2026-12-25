@@ -98,9 +98,9 @@ INPUT_KEYS = [
     "openai_transcription_model", "gemini_transcription_model", "hf_model_name", "vad_threshold", "min_audio_len",
     "max_audio_len", "target_audio_len", "silence_threshold", "dynamic_vad_threshold", "dynamic_no_speech_threshold",
     "prefix_retention_len", "filter_emoji", "filter_repetition", "filter_language_based", "transcription_context",
-    "transcription_keywords", "translation_prompt", "translation_provider", "openai_key", "openai_base_url",
-    "gpt_model", "google_key", "google_base_url", "gemini_model", "history_size", "translation_timeout",
-    "processing_proxy", "use_json_result", "retry_if_translation_fails", "show_timestamps", "hide_transcription",
+    "transcription_keywords", "transcription_timeout", "transcription_max_parallel", "translation_prompt",
+    "translation_provider", "openai_key", "openai_base_url", "gpt_model", "google_key", "google_base_url",
+    "gemini_model", "history_size", "translation_timeout", "translation_max_parallel", "processing_proxy", "use_json_result", "retry_if_translation_fails", "show_timestamps", "hide_transcription",
     "output_file", "output_proxy", "cqhttp_url", "cqhttp_token", "discord_hook", "telegram_token", "telegram_chat_id",
     "overall_proxy", "extra_cli_args"
 ]
@@ -282,6 +282,8 @@ def build_translator_command(
         filter_language_based,
         transcription_context,
         transcription_keywords,
+        transcription_timeout,
+        transcription_max_parallel,
         translation_prompt,
         translation_provider,
         openai_key,
@@ -292,6 +294,7 @@ def build_translator_command(
         gemini_model,
         history_size,
         translation_timeout,
+        translation_max_parallel,
         processing_proxy,
         use_json_result,
         retry_if_translation_fails,
@@ -435,6 +438,10 @@ def build_translator_command(
 
     add_arg("--transcription-keywords", transcription_keywords, "transcription_keywords")
 
+    if whisper_backend in ("OpenAI Transcription API", "Gemini Transcription API"):
+        add_arg("--transcription-timeout", int(transcription_timeout), "transcription_timeout")
+        add_arg("--transcription-max-parallel", int(transcription_max_parallel), "transcription_max_parallel")
+
     # --- Translation ---
     if translation_provider != "None":
         cmd.extend(["--translation-prompt", translation_prompt])
@@ -454,6 +461,7 @@ def build_translator_command(
 
         add_arg("--translation-history-size", int(history_size), "history_size")
         add_arg("--translation-timeout", int(translation_timeout), "translation_timeout")
+        add_arg("--translation-max-parallel", int(translation_max_parallel), "translation_max_parallel")
 
         if use_json_result:
             cmd.append("--use-json-result")
@@ -547,6 +555,8 @@ def run_translator(
         filter_language_based,
         transcription_context,
         transcription_keywords,
+        transcription_timeout,
+        transcription_max_parallel,
         # Translation
         translation_prompt,
         translation_provider,
@@ -558,6 +568,7 @@ def run_translator(
         gemini_model,
         history_size,
         translation_timeout,
+        translation_max_parallel,
         processing_proxy,
         use_json_result,
         retry_if_translation_fails,
@@ -640,6 +651,8 @@ def run_translator(
                                           filter_language_based=filter_language_based,
                                           transcription_context=transcription_context,
                                           transcription_keywords=transcription_keywords,
+                                          transcription_timeout=transcription_timeout,
+                                          transcription_max_parallel=transcription_max_parallel,
                                           translation_prompt=translation_prompt,
                                           translation_provider=translation_provider,
                                           openai_key=openai_key,
@@ -650,6 +663,7 @@ def run_translator(
                                           gemini_model=gemini_model,
                                           history_size=history_size,
                                           translation_timeout=translation_timeout,
+                                          translation_max_parallel=translation_max_parallel,
                                           processing_proxy=processing_proxy,
                                           use_json_result=use_json_result,
                                           retry_if_translation_fails=retry_if_translation_fails,
@@ -885,6 +899,17 @@ with gr.Blocks() as demo:
             transcription_context = gr.Checkbox(label=i18n.get("transcription_context"),
                                                 value=get_default("transcription_context"))
 
+            with gr.Group(visible=False) as remote_transcription_options_group:
+                with gr.Row():
+                    transcription_timeout = gr.Number(value=get_default("transcription_timeout"),
+                                                      minimum=0,
+                                                      precision=0,
+                                                      label=i18n.get("timeout"))
+                    transcription_max_parallel = gr.Number(value=get_default("transcription_max_parallel"),
+                                                           minimum=1,
+                                                           precision=0,
+                                                           label=i18n.get("max_parallel"))
+
             with gr.Accordion(i18n.get("filters"), open=False):
                 filter_emoji = gr.Checkbox(label="Emoji Filter", value=get_default("filter_emoji"))
                 filter_repetition = gr.Checkbox(label="Repetition Filter", value=get_default("filter_repetition"))
@@ -940,7 +965,14 @@ with gr.Blocks() as demo:
                                              value=get_default("history_size"),
                                              step=1,
                                              label=i18n.get("history_size"))
-                    translation_timeout = gr.Number(value=get_default("translation_timeout"), label=i18n.get("timeout"))
+                    translation_timeout = gr.Number(value=get_default("translation_timeout"),
+                                                    minimum=0,
+                                                    precision=0,
+                                                    label=i18n.get("timeout"))
+                    translation_max_parallel = gr.Number(value=get_default("translation_max_parallel"),
+                                                         minimum=1,
+                                                         precision=0,
+                                                         label=i18n.get("max_parallel"))
 
                 use_json_result = gr.Checkbox(label=i18n.get("use_json_result"), value=get_default("use_json_result"))
                 retry_if_translation_fails = gr.Checkbox(label=i18n.get("retry_on_failure"),
@@ -1043,12 +1075,13 @@ with gr.Blocks() as demo:
             model_size: gr.update(visible=not openai_visible and not gemini_visible and not hf_visible),
             openai_transcription_group: gr.update(visible=openai_visible),
             gemini_transcription_group: gr.update(visible=gemini_visible),
+            remote_transcription_options_group: gr.update(visible=openai_visible or gemini_visible),
             hf_model_name: gr.update(visible=hf_visible),
         }
 
     backend_visibility_outputs = [
         openai_transcription_model, gemini_transcription_model, model_size, openai_transcription_group,
-        gemini_transcription_group, hf_model_name
+        gemini_transcription_group, remote_transcription_options_group, hf_model_name
     ]
     whisper_backend.change(update_backend_visibility, whisper_backend, backend_visibility_outputs)
 
@@ -1136,8 +1169,9 @@ with gr.Blocks() as demo:
             openai_transcription_model, gemini_transcription_model, hf_model_name, vad_threshold, min_audio_len,
             max_audio_len, target_audio_len, silence_threshold, dynamic_vad_threshold, dynamic_no_speech_threshold,
             prefix_retention_len, filter_emoji, filter_repetition, filter_language_based, transcription_context,
-            transcription_keywords, translation_prompt, translation_provider, openai_key, openai_base_url, gpt_model,
-            google_key, google_base_url, gemini_model, history_size, translation_timeout, processing_proxy,
+            transcription_keywords, transcription_timeout, transcription_max_parallel, translation_prompt,
+            translation_provider, openai_key, openai_base_url, gpt_model, google_key, google_base_url, gemini_model,
+            history_size, translation_timeout, translation_max_parallel, processing_proxy,
             use_json_result, retry_if_translation_fails, show_timestamps, hide_transcription, output_file, output_proxy,
             cqhttp_url, cqhttp_token, discord_hook, telegram_token, telegram_chat_id, overall_proxy, extra_cli_args
         ],

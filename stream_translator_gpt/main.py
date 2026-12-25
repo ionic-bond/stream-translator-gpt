@@ -166,6 +166,14 @@ class Config:
     Transcription API and HuggingFace ASR do not support text context propagation. Enable with --transcription-context,
     disabled by default."""
 
+    transcription_timeout: int = 15
+    """Timeout in seconds for parallel OpenAI / Gemini Transcription API requests (set to 0 to disable). Applies to
+    Gemini Transcription API and to OpenAI Transcription API when --transcription-context is disabled."""
+
+    transcription_max_parallel: int = 2
+    """Maximum number of concurrent requests for parallel OpenAI / Gemini Transcription API. Applies to Gemini
+    Transcription API and to OpenAI Transcription API when --transcription-context is disabled."""
+
     translation_prompt: str | None = None
     """If set, will translate result text to target language via GPT / Gemini API. Example: "Translate from Japanese
     to Chinese". Adding context (who the streamer is, what the stream is about) improves translation quality."""
@@ -195,7 +203,11 @@ class Config:
     context (set to 0) for weaker models."""
 
     translation_timeout: int = 10
-    """If the GPT / Gemini translation exceeds this number of seconds, the translation will be discarded."""
+    """If the GPT / Gemini translation exceeds this number of seconds, the translation will be discarded (set to 0 to
+    disable)."""
+
+    translation_max_parallel: int = 10
+    """Maximum number of concurrent requests for GPT / Gemini LLM translation."""
 
     use_json_result: bool = False
     """Using JSON result in LLM translation for some locally deployed models."""
@@ -327,6 +339,8 @@ def run(config: Config):
                 'output_timestamps': config.output_timestamps,
                 'use_history_context': config.transcription_context,
                 'transcription_keywords': config.transcription_keywords,
+                'timeout': config.transcription_timeout,
+                'max_parallel': config.transcription_max_parallel,
             }
             if config.use_simul_streaming:
                 return SimulStreaming(model=config.model,
@@ -368,6 +382,7 @@ def run(config: Config):
                 'use_json_result': config.use_json_result,
                 'timeout': config.translation_timeout,
                 'retry_if_translation_fails': config.retry_if_translation_fails,
+                'max_parallel': config.translation_max_parallel,
                 'debug_mode': config.debug_mode,
             }
             if config.google_api_key:
@@ -684,6 +699,22 @@ def _validate_and_normalize(config: Config):
         if not os.path.isdir(output_dir):
             print(f'{ERROR}Output directory does not exist: {output_dir}')
             sys.exit(1)
+
+    if config.transcription_timeout < 0:
+        print(f'{ERROR}--transcription-timeout must be >= 0')
+        sys.exit(1)
+
+    if config.transcription_max_parallel < 1:
+        print(f'{ERROR}--transcription-max-parallel must be >= 1')
+        sys.exit(1)
+
+    if config.translation_timeout < 0:
+        print(f'{ERROR}--translation-timeout must be >= 0')
+        sys.exit(1)
+
+    if config.translation_max_parallel < 1:
+        print(f'{ERROR}--translation-max-parallel must be >= 1')
+        sys.exit(1)
 
     config.parsed_extra_body = _parse_extra_body(config.extra_body)
 

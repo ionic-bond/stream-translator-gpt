@@ -196,6 +196,8 @@ stream-translator-gpt URL [OPTIONS]
 | `--no-language-based-filter`       |                                | 禁用根据 ASR 语言自动挂载的语言过滤器（默认开启）。目前提供英文、中文和日文的过滤器。                                                                                         |
 | `--transcription-keywords`         |                                | 逗号分隔的转录关键词。`gpt-transcribe` 会作为 `keywords` 发送，Gemini Transcribe 会作为自定义词表发送，其他 Whisper 后端会作为初始 prompt 使用。旧的 `--transcription-initial-prompt` 仍可用，但已弃用。 |
 | `--transcription-context`          |                                | 启用转录中的上下文传递，只保留上一条结果；SimulStreaming、Gemini Transcription API 和 HuggingFace ASR 不支持文本上下文（默认关闭）。                                          |
+| `--transcription-timeout`          | 15                             | 并行调用 OpenAI / Gemini Transcription API 的超时秒数（设为 0 则不超时）。适用于 Gemini Transcription API，以及未开启 `--transcription-context` 时的 OpenAI Transcription API。 |
+| `--transcription-max-parallel`     | 2                              | 并行调用 OpenAI / Gemini Transcription API 的最大并发请求数。适用于 Gemini Transcription API，以及未开启 `--transcription-context` 时的 OpenAI Transcription API。              |
 | **翻译选项**                       |
 | `--translation-prompt`             |                                | 设置后，将通过 GPT / Gemini API 把结果文本翻译为目标语言（根据填写的 API key 自动选择）。示例："将日语翻译为中文"。在 prompt 中补充背景（主播是谁、直播内容）可提升翻译质量。 |
 | `--openai-api-key`                 |                                | GPT 翻译使用的 OpenAI API key。如果有多个 key，可用 "," 分隔，每个 key 会轮流使用。                                                                                         |
@@ -205,7 +207,8 @@ stream-translator-gpt URL [OPTIONS]
 | `--google-base-url`                |                                | 自定义 Gemini 翻译使用的 Google API 端点。                                                                                                                                   |
 | `--gemini-model`                   | gemini-3.5-flash-lite          | Google 的 Gemini 模型名，gemini-3.5-flash-lite / gemini-3.8-flash                                                                                                             |
 | `--translation-history-size`       | 3                              | 调用 LLM API 时作为上下文发送的历史转录条数。对较弱的模型建议禁用上下文（设为 0）。                                                                                           |
-| `--translation-timeout`            | 10                             | GPT / Gemini 翻译超过此秒数时，该条翻译将被丢弃。                                                                                                                             |
+| `--translation-timeout`            | 10                             | GPT / Gemini 翻译超过此秒数时，该条翻译将被丢弃（设为 0 则不超时）。                                                                                                           |
+| `--translation-max-parallel`       | 10                             | GPT / Gemini 翻译的最大并发请求数。                                                                                                                                           |
 | `--use-json-result`                |                                | 在 LLM 翻译中使用 JSON 结果，适用于某些本地部署的模型。                                                                                                                       |
 | `--retry-if-translation-fails`     |                                | 翻译超时/失败时重试。用于离线生成字幕。                                                                                                                                       |
 | `--temperature`                    |                                | GPT/Gemini 参数。控制输出随机性，值越高结果越多样。                                                                                                                           |

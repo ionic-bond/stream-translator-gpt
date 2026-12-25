@@ -70,6 +70,7 @@
     "gemini_base_url_ph": "https://generativelanguage.googleapis.com",
     "history_size": "履歴サイズ",
     "timeout": "タイムアウト (秒)",
+    "max_parallel": "最大並列数",
     "use_json_result": "JSON 結果を使用",
     "retry_on_failure": "失敗時に再試行",
     "output": "出力",

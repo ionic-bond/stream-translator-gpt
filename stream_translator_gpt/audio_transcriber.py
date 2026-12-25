@@ -1,8 +1,12 @@
+import dataclasses
 import os
 import io
 import queue
 import re
+import threading
+import time
 from abc import abstractmethod
+from collections import deque
 from scipy.io.wavfile import write as write_audio
 
 import numpy as np
@@ -15,16 +19,36 @@ from .simul_streaming.simul_whisper.whisper.utils import compression_ratio
 MAX_HISTORY_CONTEXT_LENGTH = 500
 
 
+@dataclasses.dataclass
+class _PendingTranscription:
+    task: TranslationTask
+    start_time: float
+    done: threading.Event = dataclasses.field(default_factory=threading.Event)
+    text: str | None = None
+    tokens: list | None = None
+    error: Exception | None = None
+
+
 class AudioTranscriber(LoopWorkerBase):
 
-    def __init__(self, language: str, transcription_filters: str, language_based_filter: bool, print_result: bool,
-                 output_timestamps: bool, use_history_context: bool, transcription_keywords: str | None):
+    def __init__(self,
+                 language: str,
+                 transcription_filters: str,
+                 language_based_filter: bool,
+                 print_result: bool,
+                 output_timestamps: bool,
+                 use_history_context: bool,
+                 transcription_keywords: str | None,
+                 timeout: int = 15,
+                 max_parallel: int = 2):
         self.language = language
         self.transcription_filters = transcription_filters
         self.language_based_filter = language_based_filter
         self.print_result = print_result
         self.output_timestamps = output_timestamps
         self.use_history_context = use_history_context
+        self.timeout = timeout
+        self.max_parallel = max_parallel
         self.transcription_keywords = (re.sub(r'(?:\s*,\s*)+', ', ', transcription_keywords.strip()).strip()
                                        if transcription_keywords else '')
         if self.transcription_keywords and not self.transcription_keywords.endswith(','):
@@ -84,7 +108,76 @@ class AudioTranscriber(LoopWorkerBase):
             text = f(text)
         return text
 
-    def loop(self, input_queue: queue.SimpleQueue[TranslationTask], output_queue: queue.SimpleQueue[TranslationTask]):
+    @property
+    def supports_parallel(self) -> bool:
+        return False
+
+    def _finalize_task(self, task: TranslationTask, text: str, tokens: list | None,
+                       output_queue: queue.SimpleQueue[TranslationTask]) -> str | None:
+        if self.transcription_keywords and text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(','):
+            text = ""
+
+        # Repetition detection: reset context if compression ratio too high OR token diversity too low
+        is_repetitive = False
+        if text:
+            zlib_ratio = compression_ratio(text)
+            unique_ratio = len(set(tokens)) / len(tokens) if tokens else 1.0
+
+            if zlib_ratio > 1.5 or unique_ratio < 0.6:
+                self.reset_context()
+                is_repetitive = True
+
+        task.transcript = self.filter_text(text).strip()
+        if not task.transcript:
+            return None
+        if self.print_result:
+            if self.output_timestamps:
+                timestamp_text = f'{sec2str(task.time_range[0])} --> {sec2str(task.time_range[1])}'
+                print(timestamp_text + ' ' + task.transcript)
+            else:
+                print(task.transcript)
+        output_queue.put(task)
+        return "" if is_repetitive else task.transcript
+
+    def _submit_task(self, task: TranslationTask) -> _PendingTranscription:
+        pending = _PendingTranscription(task=task, start_time=time.monotonic())
+
+        def worker():
+            try:
+                pending.text, pending.tokens = self.transcribe(task.audio, history_context=None)
+            except Exception as e:
+                pending.error = e
+            finally:
+                pending.done.set()
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        return pending
+
+    def _is_task_timeout(self, pending: _PendingTranscription) -> bool:
+        if self.timeout == 0:
+            return False
+        return time.monotonic() - pending.start_time >= self.timeout
+
+    def _drain_ready(self, processing_queue: deque[_PendingTranscription],
+                     output_queue: queue.SimpleQueue[TranslationTask]):
+        while processing_queue:
+            head = processing_queue[0]
+            if head.done.is_set():
+                processing_queue.popleft()
+                if head.error is not None:
+                    print(f'{WARNING}Transcription failed: {head.error}')
+                elif head.text is not None:
+                    self._finalize_task(head.task, head.text, head.tokens, output_queue)
+            elif self._is_task_timeout(head):
+                processing_queue.popleft()
+                print(f'{WARNING}Transcription timeout ({self.timeout}s), skipping segment '
+                      f'{sec2str(head.task.time_range[0])} --> {sec2str(head.task.time_range[1])}.')
+            else:
+                break
+
+    def _serial_loop(self, input_queue: queue.SimpleQueue[TranslationTask],
+                     output_queue: queue.SimpleQueue[TranslationTask]):
         previous_text = ""
 
         while True:
@@ -94,34 +187,55 @@ class AudioTranscriber(LoopWorkerBase):
                 break
 
             history_context = (filters.symbol_filter(previous_text) or None) if self.use_history_context else None
-
             text, tokens = self.transcribe(task.audio, history_context=history_context)
+            next_previous_text = self._finalize_task(task, text, tokens, output_queue)
+            if next_previous_text is not None:
+                previous_text = next_previous_text
 
-            if self.transcription_keywords and text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(
-                    ','):
-                text = ""
+    def _parallel_loop(self, input_queue: queue.SimpleQueue[TranslationTask],
+                       output_queue: queue.SimpleQueue[TranslationTask]):
+        processing_queue: deque[_PendingTranscription] = deque()
+        eof = False
 
-            # Repetition detection: reset context if compression ratio too high OR token diversity too low
-            is_repetitive = False
-            if text:
-                zlib_ratio = compression_ratio(text)
-                unique_ratio = len(set(tokens)) / len(tokens) if tokens else 1.0
+        while True:
+            self._drain_ready(processing_queue, output_queue)
 
-                if zlib_ratio > 1.5 or unique_ratio < 0.6:
-                    self.reset_context()
-                    is_repetitive = True
+            if not processing_queue:
+                if eof:
+                    output_queue.put(None)
+                    break
+                task = input_queue.get()
+                if task is None:
+                    eof = True
+                    continue
+                processing_queue.append(self._submit_task(task))
 
-            task.transcript = self.filter_text(text).strip()
-            if not task.transcript:
-                continue
-            previous_text = "" if is_repetitive else task.transcript
-            if self.print_result:
-                if self.output_timestamps:
-                    timestamp_text = f'{sec2str(task.time_range[0])} --> {sec2str(task.time_range[1])}'
-                    print(timestamp_text + ' ' + task.transcript)
-                else:
-                    print(task.transcript)
-            output_queue.put(task)
+            while not eof and len(processing_queue) < self.max_parallel:
+                try:
+                    task = input_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if task is None:
+                    eof = True
+                    break
+                processing_queue.append(self._submit_task(task))
+
+            head = processing_queue[0]
+            if self.timeout > 0:
+                remaining = max(0.0, self.timeout - (time.monotonic() - head.start_time))
+            else:
+                remaining = None
+            if not eof and len(processing_queue) < self.max_parallel:
+                wait_time = 0.05 if remaining is None else min(0.05, remaining)
+            else:
+                wait_time = remaining
+            head.done.wait(timeout=wait_time)
+
+    def loop(self, input_queue: queue.SimpleQueue[TranslationTask], output_queue: queue.SimpleQueue[TranslationTask]):
+        if self.supports_parallel:
+            self._parallel_loop(input_queue, output_queue)
+        else:
+            self._serial_loop(input_queue, output_queue)
 
 
 class OpenaiWhisper(AudioTranscriber):
@@ -234,6 +348,10 @@ class RemoteOpenaiTranscriber(AudioTranscriber):
         print(f'{INFO}Using {model} API as transcription engine.')
         self.model = model
 
+    @property
+    def supports_parallel(self) -> bool:
+        return not self.use_history_context
+
     def transcribe(self, audio: np.ndarray, history_context: str | None = None) -> tuple[str, list | None]:
         # Create an in-memory buffer
         audio_buffer = io.BytesIO()
@@ -266,6 +384,9 @@ class RemoteOpenaiTranscriber(AudioTranscriber):
             if prompt:
                 call_args['prompt'] = prompt
 
+        if self.supports_parallel and self.timeout > 0:
+            call_args['timeout'] = self.timeout
+
         client = ClientPool.get_openai_transcription_client()
         result = client.audio.transcriptions.create(**call_args).text
         return result, None
@@ -278,6 +399,10 @@ class RemoteGeminiTranscriber(AudioTranscriber):
         super().__init__(language=language, **kwargs)
         print(f'{INFO}Using {model} API as transcription engine.')
         self.model = model
+
+    @property
+    def supports_parallel(self) -> bool:
+        return True
 
     def transcribe(self, audio: np.ndarray, history_context: str | None = None) -> tuple[str, list | None]:
         # Gemini Transcribe does not support text history context.
@@ -304,6 +429,8 @@ class RemoteGeminiTranscriber(AudioTranscriber):
             ],
             'automatic_function_calling': types.AutomaticFunctionCallingConfig(disable=True),
         }
+        if self.timeout > 0:
+            config_kwargs['http_options'] = types.HttpOptions(timeout=self.timeout * 1000)
         if transcription_kwargs:
             config_kwargs['audio_transcription_config'] = types.AudioTranscriptionConfig(**transcription_kwargs)
 

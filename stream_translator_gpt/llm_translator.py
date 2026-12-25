@@ -52,7 +52,6 @@ def _is_task_timeout(task: TranslationTask, timeout: float) -> bool:
 
 
 class LLMTranslator(LoopWorkerBase):
-    PARALLEL_MAX_NUMBER = 10
 
     def __init__(self,
                  model: str,
@@ -61,6 +60,7 @@ class LLMTranslator(LoopWorkerBase):
                  use_json_result: bool,
                  timeout: int,
                  retry_if_translation_fails: bool,
+                 max_parallel: int = 10,
                  debug_mode: bool = False) -> None:
         print(f'{INFO}Using {model} API as translation engine.')
         self.model = model
@@ -69,6 +69,7 @@ class LLMTranslator(LoopWorkerBase):
         self.use_json_result = use_json_result
         self.timeout = timeout
         self.retry_if_translation_fails = retry_if_translation_fails
+        self.max_parallel = max_parallel
         self.debug_mode = debug_mode
         self.processing_queue = deque()
         self.recent_transcripts = deque(maxlen=history_size) if history_size else None
@@ -150,7 +151,7 @@ class LLMTranslator(LoopWorkerBase):
 
     def loop(self, input_queue: queue.SimpleQueue[TranslationTask], output_queue: queue.SimpleQueue[TranslationTask]):
         while True:
-            if not input_queue.empty() and len(self.processing_queue) < self.PARALLEL_MAX_NUMBER:
+            if not input_queue.empty() and len(self.processing_queue) < self.max_parallel:
                 task = input_queue.get()
                 if task is None:
                     while len(self.processing_queue) > 0:
@@ -296,8 +297,10 @@ class GeminiTranslator(LLMTranslator):
                 types.SafetySetting(category='HARM_CATEGORY_HARASSMENT', threshold='BLOCK_NONE'),
                 types.SafetySetting(category='HARM_CATEGORY_HATE_SPEECH', threshold='BLOCK_NONE'),
                 types.SafetySetting(category='HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold='BLOCK_NONE'),
-                types.SafetySetting(category='HARM_CATEGORY_DANGEROUS_CONTENT', threshold='BLOCK_NONE')
-            ]
+                types.SafetySetting(category='HARM_CATEGORY_DANGEROUS_CONTENT', threshold='BLOCK_NONE'),
+            ],
+            'automatic_function_calling':
+                types.AutomaticFunctionCallingConfig(disable=True),
         }
         if self.temperature is not None:
             config_kwargs['temperature'] = self.temperature
