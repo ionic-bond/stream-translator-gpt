@@ -291,9 +291,7 @@ class RemoteGeminiTranscriber(AudioTranscriber):
         transcription_kwargs = {}
         if self.language:
             transcription_kwargs['language_codes'] = [self.language]
-        keywords = [
-            keyword.strip() for keyword in re.split(r'\s*,\s*', self.transcription_keywords) if keyword.strip()
-        ]
+        keywords = [keyword.strip() for keyword in re.split(r'\s*,\s*', self.transcription_keywords) if keyword.strip()]
         if keywords:
             transcription_kwargs['custom_vocabulary'] = keywords
 
@@ -304,8 +302,7 @@ class RemoteGeminiTranscriber(AudioTranscriber):
                 types.SafetySetting(category='HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold='BLOCK_NONE'),
                 types.SafetySetting(category='HARM_CATEGORY_DANGEROUS_CONTENT', threshold='BLOCK_NONE'),
             ],
-            'automatic_function_calling':
-                types.AutomaticFunctionCallingConfig(disable=True),
+            'automatic_function_calling': types.AutomaticFunctionCallingConfig(disable=True),
         }
         if transcription_kwargs:
             config_kwargs['audio_transcription_config'] = types.AudioTranscriptionConfig(**transcription_kwargs)

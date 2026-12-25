@@ -856,12 +856,11 @@ with gr.Blocks() as demo:
                     value=get_default("openai_transcription_model"),
                     visible=False,
                     allow_custom_value=True)
-                gemini_transcription_model = gr.Dropdown(
-                    ["gemini-transcribe-1", "gemini-3.5-transcribe"],
-                    label=i18n.get("gemini_transcription_model"),
-                    value=get_default("gemini_transcription_model"),
-                    visible=False,
-                    allow_custom_value=True)
+                gemini_transcription_model = gr.Dropdown(["gemini-transcribe-1", "gemini-3.5-transcribe"],
+                                                         label=i18n.get("gemini_transcription_model"),
+                                                         value=get_default("gemini_transcription_model"),
+                                                         visible=False,
+                                                         allow_custom_value=True)
                 hf_model_name = gr.Textbox(label=i18n.get("hf_model_name"),
                                            placeholder=i18n.get("hf_model_name_ph"),
                                            visible=False,
