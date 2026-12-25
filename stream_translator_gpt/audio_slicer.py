@@ -23,7 +23,7 @@ class VAD:
 
     def __init__(self):
         current_dir = os.path.dirname(__file__)
-        # Current silero-vad version: v6
+        # Current silero-vad version: v6.3
         self.model = _init_jit_model(os.path.join(current_dir, 'silero_vad.jit'))
         self.reset_states()
 
