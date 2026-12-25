@@ -100,9 +100,10 @@ INPUT_KEYS = [
     "prefix_retention_len", "filter_emoji", "filter_repetition", "filter_language_based", "transcription_context",
     "transcription_keywords", "transcription_timeout", "transcription_max_parallel", "translation_prompt",
     "translation_provider", "openai_key", "openai_base_url", "gpt_model", "google_key", "google_base_url",
-    "gemini_model", "history_size", "translation_timeout", "translation_max_parallel", "processing_proxy", "use_json_result", "retry_if_translation_fails", "show_timestamps", "hide_transcription",
-    "output_file", "output_proxy", "cqhttp_url", "cqhttp_token", "discord_hook", "telegram_token", "telegram_chat_id",
-    "overall_proxy", "extra_cli_args"
+    "gemini_model", "history_size", "translation_timeout", "translation_max_parallel", "processing_proxy",
+    "use_json_result", "retry_if_translation_fails", "show_timestamps", "hide_transcription", "output_file",
+    "output_proxy", "cqhttp_url", "cqhttp_token", "discord_hook", "telegram_token", "telegram_chat_id", "overall_proxy",
+    "extra_cli_args"
 ]
 
 
@@ -1171,9 +1172,9 @@ with gr.Blocks() as demo:
             prefix_retention_len, filter_emoji, filter_repetition, filter_language_based, transcription_context,
             transcription_keywords, transcription_timeout, transcription_max_parallel, translation_prompt,
             translation_provider, openai_key, openai_base_url, gpt_model, google_key, google_base_url, gemini_model,
-            history_size, translation_timeout, translation_max_parallel, processing_proxy,
-            use_json_result, retry_if_translation_fails, show_timestamps, hide_transcription, output_file, output_proxy,
-            cqhttp_url, cqhttp_token, discord_hook, telegram_token, telegram_chat_id, overall_proxy, extra_cli_args
+            history_size, translation_timeout, translation_max_parallel, processing_proxy, use_json_result,
+            retry_if_translation_fails, show_timestamps, hide_transcription, output_file, output_proxy, cqhttp_url,
+            cqhttp_token, discord_hook, telegram_token, telegram_chat_id, overall_proxy, extra_cli_args
         ],
         outputs=output_box,
         concurrency_limit=1,
