@@ -10,8 +10,8 @@ LANGUAGE_FILTERS = {
     'japanese': [japanese_filter],
     'zh': [chinese_filter],
     'chinese': [chinese_filter],
-    'zh-cn': [chinese_filter],
-    'zh-tw': [chinese_filter],
+    'cmn': [chinese_filter],
+    'yue': [chinese_filter],
 }
 
 
@@ -25,4 +25,7 @@ def get_language_filters(language: str = None) -> list:
         return all_filters
 
     lang_key = language.lower()
-    return LANGUAGE_FILTERS.get(lang_key, [])
+    if lang_key in LANGUAGE_FILTERS:
+        return LANGUAGE_FILTERS[lang_key]
+    primary_lang = lang_key.replace('_', '-').split('-', 1)[0]
+    return LANGUAGE_FILTERS.get(primary_lang, [])

@@ -10,7 +10,7 @@
 
 最も簡単な使い方です。ローカル環境の構築は不要で、Colab の性能で日常的に安定して使えます。必要なのは、使うサービスに応じた自分の API キーだけです：
 
-- **Gemini API** で翻訳する場合：[**Google API** キーを作成](https://aistudio.google.com/app/apikey)（おすすめ。Gemini の **Flash-Lite** モデルには毎分 15 回・毎日 500 回の無料枠があります）
+- **Gemini Transcription API** で文字起こし、または **Gemini API** で翻訳する場合：[**Google API** キーを作成](https://aistudio.google.com/app/apikey)（おすすめ。Gemini は文字起こしモデルおよび Flash-Lite 翻訳モデルの両方に無料枠があります）
 - **OpenAI Transcription API** で文字起こし、または **GPT API** で翻訳する場合：[**OpenAI API** キーを作成](https://platform.openai.com/api-keys)。キーは対応する文字起こしまたは翻訳の入力欄に入力してください。
 
 |                                                                                        コマンドライン                                                                                         |                                                                                         WebUI                                                                                          |
@@ -45,6 +45,7 @@ flowchart LR
         cb("`**Faster-Whisper**`")
         cc("`**SimulStreaming**`")
         cd("`**OpenAI Transcription API**`")
+        cf("`**Gemini Transcription API**`")
         ce("`**HuggingFace ASR**`")
     end
     subgraph gd["`**翻訳**`"]
@@ -69,7 +70,7 @@ flowchart LR
 
 - **入力**：[**yt-dlp**](https://github.com/yt-dlp/yt-dlp) がライブストリームから音声を抽出。ローカルメディアファイルや PC のデバイス音声にも対応。
 - **音声スライシング**：[**Silero-VAD**](https://github.com/snakers4/silero-vad) に基づく動的しきい値スライシング。
-- **文字起こし**：ローカルで [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition)、またはリモートで [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text) を利用。
+- **文字起こし**：ローカルで [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition)、またはリモートで [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text) / [**Gemini Transcription API**](https://ai.google.dev/gemini-api/docs/speech-to-text) を利用。
 - **翻訳**（オプション）：OpenAI の [**GPT API**](https://platform.openai.com/docs/overview) または Google の [**Gemini API**](https://ai.google.dev/gemini-api/docs)。
 - **出力**：**ターミナル**に出力、**ファイル**に保存（**.srt** 字幕など）、または **Discord** / **Telegram** / **Cqhttp** に送信。
 
@@ -81,7 +82,7 @@ flowchart LR
 2. **FFmpeg**（インストール済みならスキップ）：
    - Windows: `winget install ffmpeg`
    - Linux (Debian/Ubuntu): `sudo apt install ffmpeg`
-3. **ローカル文字起こし**（Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR）を使う場合のみ — OpenAI Transcription API だけを使うなら不要：
+3. **ローカル文字起こし**（Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR）を使う場合のみ — OpenAI / Gemini Transcription API だけを使うなら不要：
    - [システムに **CUDA** をインストール](https://developer.nvidia.com/cuda-downloads)
    - [Python に **PyTorch**（CUDA 版）をインストール](https://pytorch.org/get-started/locally/)
    - **Faster-Whisper** を使う場合は [**cuDNN** を CUDA ディレクトリにインストール](https://developer.nvidia.com/cudnn-downloads)
@@ -123,6 +124,7 @@ stream-translator-gpt URL [OPTIONS]
 - **SimulStreaming**: ```stream-translator-gpt {URL} --language {入力言語} --use-simul-streaming```
 - **Faster-Whisper** をエンコーダーとする **SimulStreaming**: ```stream-translator-gpt {URL} --language {入力言語} --use-simul-streaming --use-faster-whisper```
 - **OpenAI Transcription API**: ```stream-translator-gpt {URL} --language {入力言語} --use-openai-transcription-api --openai-transcription-api-key {OpenAI キー}```
+- **Gemini Transcription API**: ```stream-translator-gpt {URL} --language {入力言語} --use-gemini-transcription-api --gemini-transcription-api-key {Google キー}```
 - **HuggingFace ASR** モデル（`pip install stream-translator-gpt[hf_asr]` が必要。Hugging Face Hub で `pipeline_tag` が `automatic-speech-recognition` のモデルのみ対応）: ```stream-translator-gpt {URL} --model {HF モデル名} --use-hf-asr```
 
 **翻訳**（`--translation-prompt` を設定すると有効になり、記入した API キーに応じてプロバイダが選ばれます）：
@@ -185,11 +187,15 @@ stream-translator-gpt URL [OPTIONS]
 | `--openai-transcription-api-key`   |                                | OpenAI Transcription API で使用する OpenAI API キー。未指定の場合は `--openai-api-key` を使用します。複数ある場合は "," で区切ると順番に使用されます。                                                                         |
 | `--openai-transcription-base-url`  |                                | OpenAI Transcription API の API エンドポイントをカスタマイズ。                                                                                                                                                              |
 | `--openai-transcription-model`     | gpt-transcribe                 | OpenAI 文字起こしモデル。通常の文字起こしには `gpt-transcribe` を推奨。`whisper-1`、`gpt-4o-mini-transcribe`、`gpt-4o-transcribe` も使用できます。                                                                         |
+| `--use-gemini-transcription-api`   |                                | ローカル Whisper の代わりに Gemini Transcription API を使用。                                                                                                                                                              |
+| `--gemini-transcription-api-key`   |                                | Gemini Transcription API で使用する Google API キー。未指定の場合は `--google-api-key` を使用します。複数ある場合は "," で区切ると順番に使用されます。                                                                         |
+| `--gemini-transcription-base-url`  |                                | Gemini Transcription API の API エンドポイントをカスタマイズ。                                                                                                                                                              |
+| `--gemini-transcription-model`     | gemini-transcribe-1            | Google の Gemini 文字起こしモデル。`gemini-transcribe-1` / `gemini-3.5-transcribe`。                                                                                                                                       |
 | `--use-hf-asr`                     |                                | HuggingFace ASR モデルを使用。`--model` でモデル ID を指定。`pip install stream-translator-gpt[hf_asr]` が必要。                                                                                                           |
 | `--transcription-filters`          | emoji_filter,repetition_filter | 文字起こし結果に適用するフィルター（"," 区切り）。emoji_filter と repetition_filter を提供しています。                                                                                                                     |
 | `--no-language-based-filter`       |                                | ASR 言語に基づく言語フィルターの自動有効化を無効化（デフォルトで有効）。現在、英語・中国語・日本語のフィルターを提供しています。                                                                                           |
-| `--transcription-keywords`         |                                | カンマ区切りの文字起こしキーワード。`gpt-transcribe` では `keywords`、その他の Whisper バックエンドでは初期プロンプトとして使用。旧 `--transcription-initial-prompt` は非推奨エイリアスとして利用可能。                    |
-| `--transcription-context`          |                                | 直前の文字起こし結果をコンテキストとして渡します。保持するのは 1 件のみで、SimulStreaming と HuggingFace ASR はテキストコンテキストに非対応です（デフォルト無効）。                                                        |
+| `--transcription-keywords`         |                                | カンマ区切りの文字起こしキーワード。`gpt-transcribe` では `keywords`、Gemini Transcribe ではカスタム語彙、その他の Whisper バックエンドでは初期プロンプトとして使用。旧 `--transcription-initial-prompt` は非推奨エイリアスとして利用可能。 |
+| `--transcription-context`          |                                | 直前の文字起こし結果をコンテキストとして渡します。保持するのは 1 件のみで、SimulStreaming・Gemini Transcription API・HuggingFace ASR はテキストコンテキストに非対応です（デフォルト無効）。                                |
 | **翻訳オプション**                 |
 | `--translation-prompt`             |                                | 設定すると、GPT / Gemini API で結果テキストをターゲット言語に翻訳します（記入した API キーに応じて選択）。例：「日本語から中国語に翻訳」。プロンプトに背景情報（配信者が誰か、何の配信か）を加えると翻訳品質が向上します。 |
 | `--openai-api-key`                 |                                | GPT 翻訳で使用する OpenAI API キー。複数ある場合は "," で区切ると順番に使用されます。                                                                                                                                       |
@@ -211,7 +217,7 @@ stream-translator-gpt URL [OPTIONS]
 | `--service-tier`                   |                                | GPT パラメータ。処理の優先度を指定。オプション：auto / default / flex / priority。                                                                                                                                         |
 | `--extra-body`                     |                                | コマンドラインでは JSON オブジェクトを文字列として指定します（例：`--extra-body "{\"enable_thinking\": false}"`）。GPT 互換 API のリクエストボディに追加されます。                                  |
 | `--debug-mode`                     |                                | デバッグモードを有効化。翻訳呼び出しごとに LLM への送信メッセージと使用量情報を表示。                                                                                                                                      |
-| `--processing-proxy`               |                                | Whisper/GPT API に HTTP/HTTPS/SOCKS プロキシを指定（Gemini は現在プログラム内でのプロキシ指定に非対応）。例：http://127.0.0.1:7890。                                                                                       |
+| `--processing-proxy`               |                                | Whisper/GPT/Gemini API に HTTP/HTTPS/SOCKS プロキシを指定。例：http://127.0.0.1:7890。                                                                                                                                     |
 | **出力オプション**                 |
 | `--output-timestamps`              |                                | テキスト出力時にタイムスタンプを付加。                                                                                                                                                                                     |
 | `--no-show-transcribe-result`      |                                | 文字起こし結果を非表示にする（デフォルトで表示）。                                                                                                                                                                         |

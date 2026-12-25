@@ -10,7 +10,7 @@
 
 最简单的使用方式：无需搭建本地环境，Colab 的性能足以稳定地日常使用，你只需要按用途准备自己的 API key：
 
-- 使用 **Gemini API** 翻译：[创建 **Google API key**](https://aistudio.google.com/app/apikey)（推荐，Gemini 的 **Flash-Lite** 模型有每分钟 15 条、每日 500 条的免费额度）
+- 使用 **Gemini Transcription API** 转录或 **Gemini API** 翻译：[创建 **Google API key**](https://aistudio.google.com/app/apikey)（推荐，Gemini 的转录模型和 Flash-Lite 翻译模型均提供免费额度）
 - 使用 **OpenAI Transcription API** 转录或 **GPT API** 翻译：[创建 **OpenAI API key**](https://platform.openai.com/api-keys)。请将 key 填入对应的转录或翻译位置。
 
 |                                                                                            命令行                                                                                             |                                                                                         WebUI                                                                                          |
@@ -45,6 +45,7 @@ flowchart LR
         cb("`**Faster-Whisper**`")
         cc("`**SimulStreaming**`")
         cd("`**OpenAI Transcription API**`")
+        cf("`**Gemini Transcription API**`")
         ce("`**HuggingFace ASR**`")
     end
     subgraph gd["`**翻译**`"]
@@ -69,7 +70,7 @@ flowchart LR
 
 - **输入**：[**yt-dlp**](https://github.com/yt-dlp/yt-dlp) 从直播流中提取音频；也支持本地媒体文件和电脑设备音频。
 - **音频切片**：基于 [**Silero-VAD**](https://github.com/snakers4/silero-vad) 的动态阈值切片。
-- **转录**：本地使用 [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition)，或远程调用 [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text)。
+- **转录**：本地使用 [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition)，或远程调用 [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text) / [**Gemini Transcription API**](https://ai.google.dev/gemini-api/docs/speech-to-text)。
 - **翻译**（可选）：OpenAI 的 [**GPT API**](https://platform.openai.com/docs/overview) 或 Google 的 [**Gemini API**](https://ai.google.dev/gemini-api/docs)。
 - **输出**：打印到**终端**、保存到**文件**（如 **.srt** 字幕），或发送到 **Discord** / **Telegram** / **Cqhttp**。
 
@@ -81,7 +82,7 @@ flowchart LR
 2. **FFmpeg**（已安装可跳过）：
    - Windows: `winget install ffmpeg`
    - Linux (Debian/Ubuntu): `sudo apt install ffmpeg`
-3. 如需**本地转录**（Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR）时安装，只用 OpenAI Transcription API 的话不需要：
+3. 如需**本地转录**（Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR）时安装，只用 OpenAI / Gemini Transcription API 的话不需要：
    - [在系统上安装 **CUDA**](https://developer.nvidia.com/cuda-downloads)
    - [为 Python 安装 **PyTorch**（CUDA 版）](https://pytorch.org/get-started/locally/)
    - 如需使用 **Faster-Whisper**，[将 **cuDNN** 安装到 CUDA 目录](https://developer.nvidia.com/cudnn-downloads)
@@ -123,6 +124,7 @@ stream-translator-gpt URL [OPTIONS]
 - **SimulStreaming**: ```stream-translator-gpt {网址} --language {输入语言} --use-simul-streaming```
 - 以 **Faster-Whisper** 为编码器的 **SimulStreaming**: ```stream-translator-gpt {网址} --language {输入语言} --use-simul-streaming --use-faster-whisper```
 - **OpenAI Transcription API**: ```stream-translator-gpt {网址} --language {输入语言} --use-openai-transcription-api --openai-transcription-api-key {你的 OpenAI key}```
+- **Gemini Transcription API**: ```stream-translator-gpt {网址} --language {输入语言} --use-gemini-transcription-api --gemini-transcription-api-key {你的 Google key}```
 - **HuggingFace ASR** 模型（需要 `pip install stream-translator-gpt[hf_asr]`；仅支持 Hugging Face Hub 上 `pipeline_tag` 为 `automatic-speech-recognition` 的模型）: ```stream-translator-gpt {网址} --model {hf_模型名} --use-hf-asr```
 
 **翻译**（设置 `--translation-prompt` 即启用；根据填写的 API key 自动选择服务商）：
@@ -185,11 +187,15 @@ stream-translator-gpt URL [OPTIONS]
 | `--openai-transcription-api-key`   |                                | OpenAI Transcription API 使用的 OpenAI API key。未填写时将从 `--openai-api-key` 继承。如果有多个 key，可用 "," 分隔，每个 key 会轮流使用。                                  |
 | `--openai-transcription-base-url`  |                                | 自定义 OpenAI Transcription API 的 API 端点。                                                                                                                                   |
 | `--openai-transcription-model`     | gpt-transcribe                 | OpenAI 转录模型。普通转录推荐使用 `gpt-transcribe`；也支持 `whisper-1`、`gpt-4o-mini-transcribe` 和 `gpt-4o-transcribe`。                                                     |
+| `--use-gemini-transcription-api`   |                                | 使用 Gemini Transcription API 代替本地 Whisper。                                                                                                                              |
+| `--gemini-transcription-api-key`   |                                | Gemini Transcription API 使用的 Google API key。未填写时将从 `--google-api-key` 继承。如果有多个 key，可用 "," 分隔，每个 key 会轮流使用。                                  |
+| `--gemini-transcription-base-url`  |                                | 自定义 Gemini Transcription API 的 API 端点。                                                                                                                                 |
+| `--gemini-transcription-model`     | gemini-transcribe-1            | Google 的 Gemini 转录模型，支持 `gemini-transcribe-1` / `gemini-3.5-transcribe`。                                                                                             |
 | `--use-hf-asr`                     |                                | 使用 HuggingFace ASR 模型，用 `--model` 指定模型 ID。需要 `pip install stream-translator-gpt[hf_asr]`。                                                                       |
 | `--transcription-filters`          | emoji_filter,repetition_filter | 应用于转录结果的过滤器，用 "," 分隔。目前提供 emoji_filter 和 repetition_filter。                                                                                             |
 | `--no-language-based-filter`       |                                | 禁用根据 ASR 语言自动挂载的语言过滤器（默认开启）。目前提供英文、中文和日文的过滤器。                                                                                         |
-| `--transcription-keywords`         |                                | 逗号分隔的转录关键词。`gpt-transcribe` 会作为 `keywords` 发送，其他 Whisper 后端会作为初始 prompt 使用。旧的 `--transcription-initial-prompt` 仍可用，但已弃用。              |
-| `--transcription-context`          |                                | 启用转录中的上下文传递，只保留上一条结果；SimulStreaming 和 HuggingFace ASR 不支持文本上下文（默认关闭）。                                                                    |
+| `--transcription-keywords`         |                                | 逗号分隔的转录关键词。`gpt-transcribe` 会作为 `keywords` 发送，Gemini Transcribe 会作为自定义词表发送，其他 Whisper 后端会作为初始 prompt 使用。旧的 `--transcription-initial-prompt` 仍可用，但已弃用。 |
+| `--transcription-context`          |                                | 启用转录中的上下文传递，只保留上一条结果；SimulStreaming、Gemini Transcription API 和 HuggingFace ASR 不支持文本上下文（默认关闭）。                                          |
 | **翻译选项**                       |
 | `--translation-prompt`             |                                | 设置后，将通过 GPT / Gemini API 把结果文本翻译为目标语言（根据填写的 API key 自动选择）。示例："将日语翻译为中文"。在 prompt 中补充背景（主播是谁、直播内容）可提升翻译质量。 |
 | `--openai-api-key`                 |                                | GPT 翻译使用的 OpenAI API key。如果有多个 key，可用 "," 分隔，每个 key 会轮流使用。                                                                                         |
@@ -211,7 +217,7 @@ stream-translator-gpt URL [OPTIONS]
 | `--service-tier`                   |                                | GPT 参数。指定处理优先级层级。可选：auto / default / flex / priority。                                                                                                        |
 | `--extra-body`                     |                                | 命令行中以字符串形式传入 JSON 对象，用于添加 GPT 兼容 API 请求体的顶层字段，例如 `--extra-body "{\"enable_thinking\": false}"`。                                                     |
 | `--debug-mode`                     |                                | 启用调试模式。每次翻译调用后打印发送给 LLM 的消息和用量信息。                                                                                                                 |
-| `--processing-proxy`               |                                | 为 Whisper/GPT API 指定 HTTP/HTTPS/SOCKS 代理（Gemini 目前不支持在程序内指定代理），例如 http://127.0.0.1:7890。                                                              |
+| `--processing-proxy`               |                                | 为 Whisper/GPT/Gemini API 指定 HTTP/HTTPS/SOCKS 代理，例如 http://127.0.0.1:7890。                                                                                            |
 | **输出选项**                       |
 | `--output-timestamps`              |                                | 输出文本时附带时间戳。                                                                                                                                                        |
 | `--no-show-transcribe-result`      |                                | 隐藏转录结果（默认显示）。                                                                                                                                                    |

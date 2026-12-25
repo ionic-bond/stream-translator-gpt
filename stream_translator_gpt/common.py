@@ -141,10 +141,12 @@ class ClientPool:
              openai_api_key,
              openai_transcription_api_key=None,
              google_api_key=None,
+             gemini_transcription_api_key=None,
              proxy=None,
              openai_base_url=None,
              openai_transcription_base_url=None,
              google_base_url=None,
+             gemini_transcription_base_url=None,
              verify_ssl=True):
         cls.verify_ssl = verify_ssl
 
@@ -160,6 +162,13 @@ class ClientPool:
 
         cls._google_clients = cls._create_google_clients(google_api_key, google_base_url, proxy)
         cls._google_index = 0
+
+        cls._gemini_transcription_clients = cls._create_google_clients(
+            gemini_transcription_api_key,
+            gemini_transcription_base_url,
+            proxy,
+        )
+        cls._gemini_transcription_index = 0
 
     @classmethod
     def get_openai_client(cls):
@@ -183,6 +192,14 @@ class ClientPool:
             return None
         client = cls._google_clients[cls._google_index]
         cls._google_index = (cls._google_index + 1) % len(cls._google_clients)
+        return client
+
+    @classmethod
+    def get_gemini_transcription_client(cls):
+        if not cls._gemini_transcription_clients:
+            return None
+        client = cls._gemini_transcription_clients[cls._gemini_transcription_index]
+        cls._gemini_transcription_index = (cls._gemini_transcription_index + 1) % len(cls._gemini_transcription_clients)
         return client
 
 

@@ -19,7 +19,8 @@ if __name__ == '__main__':
 from .common import ClientPool, start_daemon_thread, is_url, WARNING, ERROR, INFO
 from .audio_getter import StreamAudioGetter, LocalFileAudioGetter, DeviceAudioGetter
 from .audio_slicer import AudioSlicer
-from .audio_transcriber import OpenaiWhisper, FasterWhisper, SimulStreaming, RemoteOpenaiTranscriber, HFTranscriber
+from .audio_transcriber import (OpenaiWhisper, FasterWhisper, SimulStreaming, RemoteOpenaiTranscriber,
+                                RemoteGeminiTranscriber, HFTranscriber)
 from .llm_translator import GPTTranslator, GeminiTranslator
 from .result_exporter import ResultExporter
 from . import __version__
@@ -130,6 +131,21 @@ class Config:
     """OpenAI's transcription model name, gpt-transcribe / whisper-1 / gpt-4o-mini-transcribe /
     gpt-4o-transcribe."""
 
+    use_gemini_transcription_api: bool = False
+    """Use Gemini Transcription API instead of the original local Whisper."""
+
+    gemini_transcription_api_key: str | None = None
+    """Google API key for Gemini Transcription API. If omitted, --google-api-key is used when
+    --use-gemini-transcription-api is enabled."""
+
+    gemini_transcription_base_url: str | None = None
+    """Customize the API endpoint of Gemini Transcription API. It requires --gemini-transcription-api-key. If left
+    blank, the endpoint is inherited from --google-base-url only when --gemini-transcription-api-key and
+    --google-api-key contain the same keys; otherwise the Google GenAI SDK default endpoint is used."""
+
+    gemini_transcription_model: str = 'gemini-transcribe-1'
+    """Google's Gemini transcription model name, gemini-transcribe-1 / gemini-3.5-transcribe."""
+
     use_hf_asr: bool = False
     """Use a HuggingFace ASR model (via transformers pipeline) specified by --model."""
 
@@ -141,12 +157,14 @@ class Config:
     language. Disable with --no-language-based-filter."""
 
     transcription_keywords: str | None = None
-    """Comma-separated transcription keywords. OpenAI gpt-transcribe sends them as keywords; other Whisper backends
-    use them as an initial prompt. SimulStreaming uses them only during initialization; HuggingFace ASR ignores them."""
+    """Comma-separated transcription keywords. OpenAI gpt-transcribe sends them as keywords; Gemini Transcribe sends
+    them as custom vocabulary; other Whisper backends use them as an initial prompt. SimulStreaming uses them only
+    during initialization; HuggingFace ASR ignores them."""
 
     transcription_context: bool = False
-    """Pass the previous transcription result as context. Only one result is retained. SimulStreaming and HuggingFace
-    ASR do not support text context propagation. Enable with --transcription-context, disabled by default."""
+    """Pass the previous transcription result as context. Only one result is retained. SimulStreaming, Gemini
+    Transcription API and HuggingFace ASR do not support text context propagation. Enable with --transcription-context,
+    disabled by default."""
 
     translation_prompt: str | None = None
     """If set, will translate result text to target language via GPT / Gemini API. Example: "Translate from Japanese
@@ -217,8 +235,7 @@ class Config:
     """Enable debug mode. Print messages sent to LLM and usage info after each translation call."""
 
     processing_proxy: str | None = None
-    """Use the specified HTTP/HTTPS/SOCKS proxy for Whisper/GPT API (Gemini currently doesn't support specifying a
-    proxy within the program), e.g. http://127.0.0.1:7890."""
+    """Use the specified HTTP/HTTPS/SOCKS proxy for Whisper/GPT/Gemini API, e.g. http://127.0.0.1:7890."""
 
     output_timestamps: bool = False
     """Output the timestamp of the text when outputting the text."""
@@ -254,10 +271,12 @@ def run(config: Config):
     ClientPool.init(openai_api_key=config.openai_api_key,
                     openai_transcription_api_key=config.openai_transcription_api_key,
                     google_api_key=config.google_api_key,
+                    gemini_transcription_api_key=config.gemini_transcription_api_key,
                     proxy=config.processing_proxy,
                     openai_base_url=config.openai_base_url,
                     openai_transcription_base_url=config.openai_transcription_base_url,
                     google_base_url=config.google_base_url,
+                    gemini_transcription_base_url=config.gemini_transcription_base_url,
                     verify_ssl=config.verify_ssl)
 
     # Init queues
@@ -322,6 +341,11 @@ def run(config: Config):
                                      **common_args)
             elif config.use_openai_transcription_api:
                 return RemoteOpenaiTranscriber(model=config.openai_transcription_model,
+                                               language=config.language,
+                                               proxy=config.processing_proxy,
+                                               **common_args)
+            elif config.use_gemini_transcription_api:
+                return RemoteGeminiTranscriber(model=config.gemini_transcription_model,
                                                language=config.language,
                                                proxy=config.processing_proxy,
                                                **common_args)
@@ -515,45 +539,81 @@ def _normalize_optional_string(value: str | None) -> str | None:
     return value or None
 
 
-def _resolve_openai_transcription_config(config: Config):
-    """Resolve the dedicated transcription connection from explicit and legacy options."""
+def _resolve_transcription_connection(*, enabled: bool, api_label: str, key_flag: str, base_url_flag: str,
+                                      fallback_key_flag: str, fallback_base_url_flag: str, sdk_label: str,
+                                      transcription_keys: list[str], transcription_base_url: str | None,
+                                      fallback_keys: list[str],
+                                      fallback_base_url: str | None) -> tuple[str | None, str | None]:
+    """Resolve dedicated transcription key/base_url with inheritance from translation settings."""
+    if transcription_base_url and not transcription_keys:
+        print(f'{ERROR}{base_url_flag} requires {key_flag}.')
+        sys.exit(1)
+
+    if not enabled:
+        return ','.join(transcription_keys) or None, transcription_base_url
+
+    if transcription_keys:
+        resolved_key = ','.join(transcription_keys)
+        if transcription_base_url:
+            return resolved_key, transcription_base_url
+
+        if fallback_keys and transcription_keys == fallback_keys:
+            print(f'{INFO}{api_label} base URL inherited from {fallback_base_url_flag} because the API keys are the '
+                  f'same.')
+            return resolved_key, fallback_base_url
+
+        reason = (f'no {fallback_key_flag} was provided' if not fallback_keys else 'the API keys are different')
+        print(f'{INFO}{api_label} base URL is left unset because {reason}, the {sdk_label} default endpoint will be '
+              f'used.')
+        return resolved_key, None
+
+    if fallback_keys:
+        print(f'{INFO}{api_label} key inherited from {fallback_key_flag}.')
+        print(f'{INFO}{api_label} base URL inherited from {fallback_base_url_flag}.')
+        return ','.join(fallback_keys), fallback_base_url
+
+    return None, None
+
+
+def _resolve_transcription_configs(config: Config):
+    """Resolve dedicated transcription connections from explicit and legacy options."""
     openai_keys = _normalize_api_keys(config.openai_api_key)
     google_keys = _normalize_api_keys(config.google_api_key)
-    transcription_keys = _normalize_api_keys(config.openai_transcription_api_key)
+    openai_transcription_keys = _normalize_api_keys(config.openai_transcription_api_key)
+    gemini_transcription_keys = _normalize_api_keys(config.gemini_transcription_api_key)
 
     config.openai_api_key = ','.join(openai_keys) or None
     config.google_api_key = ','.join(google_keys) or None
     config.openai_base_url = _normalize_optional_string(config.openai_base_url)
-    transcription_base_url = _normalize_optional_string(config.openai_transcription_base_url)
-    config.openai_transcription_base_url = transcription_base_url
+    config.google_base_url = _normalize_optional_string(config.google_base_url)
 
-    if transcription_base_url and not transcription_keys:
-        print(f'{ERROR}--openai-transcription-base-url requires --openai-transcription-api-key.')
-        sys.exit(1)
+    config.openai_transcription_api_key, config.openai_transcription_base_url = _resolve_transcription_connection(
+        enabled=config.use_openai_transcription_api,
+        api_label='OpenAI Transcription API',
+        key_flag='--openai-transcription-api-key',
+        base_url_flag='--openai-transcription-base-url',
+        fallback_key_flag='--openai-api-key',
+        fallback_base_url_flag='--openai-base-url',
+        sdk_label='OpenAI SDK',
+        transcription_keys=openai_transcription_keys,
+        transcription_base_url=_normalize_optional_string(config.openai_transcription_base_url),
+        fallback_keys=openai_keys,
+        fallback_base_url=config.openai_base_url,
+    )
 
-    if not config.use_openai_transcription_api:
-        return
-
-    if transcription_keys:
-        config.openai_transcription_api_key = ','.join(transcription_keys)
-        if transcription_base_url:
-            return
-
-        if openai_keys and transcription_keys == openai_keys:
-            config.openai_transcription_base_url = config.openai_base_url
-            print(f'{INFO}OpenAI Transcription API base URL inherited from --openai-base-url because the '
-                  f'OpenAI API keys are the same.')
-        else:
-            reason = ('no --openai-api-key was provided' if not openai_keys else 'the OpenAI API keys are different')
-            print(f'{INFO}OpenAI Transcription API base URL is left unset because {reason}, the OpenAI SDK default '
-                  f'endpoint will be used.')
-        return
-
-    if openai_keys:
-        config.openai_transcription_api_key = ','.join(openai_keys)
-        config.openai_transcription_base_url = config.openai_base_url
-        print(f'{INFO}OpenAI Transcription API key inherited from --openai-api-key.')
-        print(f'{INFO}OpenAI Transcription API base URL inherited from --openai-base-url.')
+    config.gemini_transcription_api_key, config.gemini_transcription_base_url = _resolve_transcription_connection(
+        enabled=config.use_gemini_transcription_api,
+        api_label='Gemini Transcription API',
+        key_flag='--gemini-transcription-api-key',
+        base_url_flag='--gemini-transcription-base-url',
+        fallback_key_flag='--google-api-key',
+        fallback_base_url_flag='--google-base-url',
+        sdk_label='Google GenAI SDK',
+        transcription_keys=gemini_transcription_keys,
+        transcription_base_url=_normalize_optional_string(config.gemini_transcription_base_url),
+        fallback_keys=google_keys,
+        fallback_base_url=config.google_base_url,
+    )
 
 
 def _validate_and_normalize(config: Config):
@@ -582,20 +642,30 @@ def _validate_and_normalize(config: Config):
     if config.use_openai_transcription_api:
         transcription_encoder_flag_num += 1
         transcription_decoder_flag_num += 1
+    if config.use_gemini_transcription_api:
+        transcription_encoder_flag_num += 1
+        transcription_decoder_flag_num += 1
     if config.use_hf_asr:
         transcription_encoder_flag_num += 1
         transcription_decoder_flag_num += 1
     if transcription_encoder_flag_num > 1:
-        print(f'{ERROR}Cannot use Faster Whisper, OpenAI Transcription API or HuggingFace ASR at the same time')
+        print(f'{ERROR}Cannot use Faster Whisper, OpenAI Transcription API, Gemini Transcription API or HuggingFace '
+              f'ASR at the same time')
         sys.exit(1)
     if transcription_decoder_flag_num > 1:
-        print(f'{ERROR}Cannot use SimulStreaming, OpenAI Transcription API or HuggingFace ASR at the same time')
+        print(f'{ERROR}Cannot use SimulStreaming, OpenAI Transcription API, Gemini Transcription API or HuggingFace '
+              f'ASR at the same time')
         sys.exit(1)
 
-    _resolve_openai_transcription_config(config)
+    _resolve_transcription_configs(config)
 
     if config.use_openai_transcription_api and not config.openai_transcription_api_key:
         print(f'{ERROR}Please fill in --openai-transcription-api-key or --openai-api-key when enabling OpenAI '
+              f'Transcription API')
+        sys.exit(1)
+
+    if config.use_gemini_transcription_api and not config.gemini_transcription_api_key:
+        print(f'{ERROR}Please fill in --gemini-transcription-api-key or --google-api-key when enabling Gemini '
               f'Transcription API')
         sys.exit(1)
 

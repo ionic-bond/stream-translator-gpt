@@ -10,7 +10,7 @@ Real-time transcription and translation for live streams, local media files, and
 
 The easiest way to use this tool, no local environment to set up, and Colab's performance is more than enough for stable everyday use. All you need is your own API key, depending on which services you use:
 
-- [Create a **Google API key**](https://aistudio.google.com/app/apikey) for **Gemini API** translation (recommended, since the **Gemini Flash-Lite** model has a free quota of 15 requests per minute / 500 per day)
+- [Create a **Google API key**](https://aistudio.google.com/app/apikey) for **Gemini Transcription API** transcription or **Gemini API** translation (recommended, since Gemini offers free-tier quotas for both transcription and Flash-Lite translation)
 - [Create an **OpenAI API key**](https://platform.openai.com/api-keys) for **OpenAI Transcription API** transcription or **GPT API** translation. Enter it in the corresponding transcription or translation field.
 
 |                                                                                        Command Line                                                                                        |                                                                                        WebUI                                                                                        |
@@ -45,6 +45,7 @@ flowchart LR
         cb("`**Faster-Whisper**`")
         cc("`**SimulStreaming**`")
         cd("`**OpenAI Transcription API**`")
+        cf("`**Gemini Transcription API**`")
         ce("`**HuggingFace ASR**`")
     end
     subgraph gd["`**Translation**`"]
@@ -69,7 +70,7 @@ flowchart LR
 
 - **Input**: [**yt-dlp**](https://github.com/yt-dlp/yt-dlp) extracts audio from live streams; local media files and PC device audio are also supported.
 - **Audio slicing**: dynamic-threshold slicing based on [**Silero-VAD**](https://github.com/snakers4/silero-vad).
-- **Transcription**: locally with [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition), or remotely with the [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text).
+- **Transcription**: locally with [**Whisper**](https://github.com/openai/whisper) / [**Faster-Whisper**](https://github.com/SYSTRAN/faster-whisper) / [**SimulStreaming**](https://github.com/ufal/SimulStreaming) / [**HuggingFace ASR**](https://huggingface.co/models?pipeline_tag=automatic-speech-recognition), or remotely with the [**OpenAI Transcription API**](https://platform.openai.com/docs/guides/speech-to-text) / [**Gemini Transcription API**](https://ai.google.dev/gemini-api/docs/speech-to-text).
 - **Translation** (optional): OpenAI's [**GPT API**](https://platform.openai.com/docs/overview) or Google's [**Gemini API**](https://ai.google.dev/gemini-api/docs).
 - **Output**: print to **terminal**, save to a **file** (e.g. **.srt** subtitles), or send to **Discord** / **Telegram** / **Cqhttp**.
 
@@ -81,7 +82,7 @@ Running locally requires some experience with Python environments (especially on
 2. **FFmpeg** (skip if already installed):
    - Windows: `winget install ffmpeg`
    - Linux (Debian/Ubuntu): `sudo apt install ffmpeg`
-3. For **local transcription** (Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR) — not needed if you only use the OpenAI Transcription API:
+3. For **local transcription** (Whisper / Faster-Whisper / SimulStreaming / HuggingFace ASR) — not needed if you only use the OpenAI / Gemini Transcription API:
    - [Install **CUDA** on your system](https://developer.nvidia.com/cuda-downloads)
    - [Install **PyTorch** (with CUDA) to your Python](https://pytorch.org/get-started/locally/)
    - [Install **cuDNN** to your CUDA dir](https://developer.nvidia.com/cudnn-downloads) if you want to use **Faster-Whisper**
@@ -123,6 +124,7 @@ stream-translator-gpt URL [OPTIONS]
 - **SimulStreaming**: ```stream-translator-gpt {URL} --language {input_language} --use-simul-streaming```
 - **SimulStreaming** with **Faster-Whisper** as the encoder: ```stream-translator-gpt {URL} --language {input_language} --use-simul-streaming --use-faster-whisper```
 - **OpenAI Transcription API**: ```stream-translator-gpt {URL} --language {input_language} --use-openai-transcription-api --openai-transcription-api-key {your_openai_transcription_key}```
+- **Gemini Transcription API**: ```stream-translator-gpt {URL} --language {input_language} --use-gemini-transcription-api --gemini-transcription-api-key {your_google_key}```
 - **HuggingFace ASR** model (requires `pip install stream-translator-gpt[hf_asr]`; only models with `pipeline_tag: automatic-speech-recognition` on Hugging Face Hub are supported): ```stream-translator-gpt {URL} --model {hf_model_name} --use-hf-asr```
 
 **Translation** (enabled by setting `--translation-prompt`; the provider is chosen by which API key you fill in):
@@ -185,11 +187,15 @@ stream-translator-gpt URL [OPTIONS]
 | `--openai-transcription-api-key`   |                                | OpenAI API key for OpenAI Transcription API. If omitted, `--openai-api-key` is used. If you have multiple keys, you can separate them with "," and each key will be used in turn.                                                                                  |
 | `--openai-transcription-base-url`  |                                | Customize the API endpoint of OpenAI Transcription API.                                                                                                                                                                                                               |
 | `--openai-transcription-model`     | gpt-transcribe                 | OpenAI transcription model. `gpt-transcribe` is recommended for ordinary transcription; `whisper-1`, `gpt-4o-mini-transcribe`, and `gpt-4o-transcribe` are also supported.                                                                                            |
+| `--use-gemini-transcription-api`   |                                | Use Gemini Transcription API instead of the original local Whisper.                                                                                                                                                                                                   |
+| `--gemini-transcription-api-key`   |                                | Google API key for Gemini Transcription API. If omitted, `--google-api-key` is used. If you have multiple keys, you can separate them with "," and each key will be used in turn.                                                                                     |
+| `--gemini-transcription-base-url`  |                                | Customize the API endpoint of Gemini Transcription API.                                                                                                                                                                                                               |
+| `--gemini-transcription-model`     | gemini-transcribe-1            | Google's Gemini transcription model, `gemini-transcribe-1` / `gemini-3.5-transcribe`.                                                                                                                                                                                 |
 | `--use-hf-asr`                     |                                | Use a HuggingFace ASR model. Use `--model` to specify the model ID. Requires `pip install stream-translator-gpt[hf_asr]`.                                                                                                                                             |
 | `--transcription-filters`          | emoji_filter,repetition_filter | Filters apply to transcription results, separated by ",". We provide emoji_filter and repetition_filter.                                                                                                                                                              |
 | `--no-language-based-filter`       |                                | Disable the currently provided English, Chinese, and Japanese language filters based on ASR language (enabled by default).                                                                                                                                            |
-| `--transcription-keywords`         |                                | Comma-separated transcription keywords. `gpt-transcribe` sends them as `keywords`; other Whisper backends use them as an initial prompt. The deprecated `--transcription-initial-prompt` alias is still accepted.                                                     |
-| `--transcription-context`          |                                | Pass the previous transcription result as context; only one result is retained. SimulStreaming and HuggingFace ASR do not support text context (disabled by default).                                                                                                 |
+| `--transcription-keywords`         |                                | Comma-separated transcription keywords. `gpt-transcribe` sends them as `keywords`; Gemini Transcribe sends them as custom vocabulary; other Whisper backends use them as an initial prompt. The deprecated `--transcription-initial-prompt` alias is still accepted.     |
+| `--transcription-context`          |                                | Pass the previous transcription result as context; only one result is retained. SimulStreaming, Gemini Transcription API, and HuggingFace ASR do not support text context (disabled by default).                                                                       |
 | **Translation Options**            |
 | `--translation-prompt`             |                                | If set, will translate the result text to target language via GPT / Gemini API (According to which API key is filled in). Example: "Translate from Japanese to Chinese". Adding context (who the streamer is, what the stream is about) improves translation quality. |
 | `--openai-api-key`                 |                                | OpenAI API key for GPT translation. If you have multiple keys, you can separate them with "," and each key will be used in turn.                                                                                                                                     |
@@ -211,7 +217,7 @@ stream-translator-gpt URL [OPTIONS]
 | `--service-tier`                   |                                | GPT parameter. Specifies processing priority tier. Options: auto / default / flex / priority.                                                                                                                                                                         |
 | `--extra-body`                     |                                | A string containing a JSON object with additional top-level fields for the GPT-compatible API request body, e.g. `--extra-body "{\"enable_thinking\": false}"`.                                                                                                                  |
 | `--debug-mode`                     |                                | Enable debug mode. Print messages sent to LLM and usage info after each translation call.                                                                                                                                                                             |
-| `--processing-proxy`               |                                | Use the specified HTTP/HTTPS/SOCKS proxy for Whisper/GPT API (Gemini currently doesn't support specifying a proxy within the program), e.g. http://127.0.0.1:7890.                                                                                                    |
+| `--processing-proxy`               |                                | Use the specified HTTP/HTTPS/SOCKS proxy for Whisper/GPT/Gemini API, e.g. http://127.0.0.1:7890.                                                                                                                                                                      |
 | **Output Options**                 |
 | `--output-timestamps`              |                                | Output the timestamp of the text when outputting the text.                                                                                                                                                                                                            |
 | `--no-show-transcribe-result`      |                                | Hide the transcription result (shown by default).                                                                                                                                                                                                                     |

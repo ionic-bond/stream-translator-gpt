@@ -271,6 +271,66 @@ class RemoteOpenaiTranscriber(AudioTranscriber):
         return result, None
 
 
+class RemoteGeminiTranscriber(AudioTranscriber):
+    # https://ai.google.dev/gemini-api/docs/speech-to-text
+
+    def __init__(self, model: str, language: str, proxy: str, **kwargs) -> None:
+        super().__init__(language=language, **kwargs)
+        print(f'{INFO}Using {model} API as transcription engine.')
+        self.model = model
+
+    def transcribe(self, audio: np.ndarray, history_context: str | None = None) -> tuple[str, list | None]:
+        # Gemini Transcribe does not support text history context.
+        from google.genai import types
+
+        # Convert float32 audio to 16-bit PCM WAV to halve upload size and ensure compatibility.
+        pcm_audio = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        audio_buffer = io.BytesIO()
+        write_audio(audio_buffer, SAMPLE_RATE, pcm_audio)
+
+        transcription_kwargs = {}
+        if self.language:
+            transcription_kwargs['language_codes'] = [self.language]
+        keywords = [
+            keyword.strip() for keyword in re.split(r'\s*,\s*', self.transcription_keywords) if keyword.strip()
+        ]
+        if keywords:
+            transcription_kwargs['custom_vocabulary'] = keywords
+
+        config_kwargs = {
+            'safety_settings': [
+                types.SafetySetting(category='HARM_CATEGORY_HARASSMENT', threshold='BLOCK_NONE'),
+                types.SafetySetting(category='HARM_CATEGORY_HATE_SPEECH', threshold='BLOCK_NONE'),
+                types.SafetySetting(category='HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold='BLOCK_NONE'),
+                types.SafetySetting(category='HARM_CATEGORY_DANGEROUS_CONTENT', threshold='BLOCK_NONE'),
+            ],
+            'automatic_function_calling':
+                types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        if transcription_kwargs:
+            config_kwargs['audio_transcription_config'] = types.AudioTranscriptionConfig(**transcription_kwargs)
+
+        client = ClientPool.get_gemini_transcription_client()
+        response = client.models.generate_content(
+            model=self.model,
+            contents=[types.Part.from_bytes(data=audio_buffer.getvalue(), mime_type='audio/wav')],
+            config=types.GenerateContentConfig(**config_kwargs),
+        )
+
+        # Read transcription parts directly to avoid google-genai's non-text-part warning on response.text.
+        text_parts = []
+        for candidate in getattr(response, 'candidates', None) or []:
+            content = getattr(candidate, 'content', None)
+            for part in getattr(content, 'parts', None) or []:
+                transcription = getattr(part, 'audio_transcription', None)
+                if transcription and transcription.text is not None:
+                    text_parts.append(transcription.text)
+                elif isinstance(getattr(part, 'text', None), str):
+                    text_parts.append(part.text)
+            break
+        return ''.join(text_parts), None
+
+
 class HFTranscriber(AudioTranscriber):
 
     def __init__(self, model: str, language: str, proxy: str, **kwargs) -> None:

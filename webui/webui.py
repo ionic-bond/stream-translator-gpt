@@ -93,9 +93,10 @@ os.makedirs(USER_PRESETS_DIR, exist_ok=True)
 
 INPUT_KEYS = [
     "input_type", "input_url", "device_rec_interval", "audio_source", "input_file", "input_format", "input_cookies",
-    "input_proxy", "whisper_backend", "openai_transcription_api_key", "openai_transcription_base_url", "model_size",
-    "language", "openai_transcription_model", "hf_model_name", "vad_threshold", "min_audio_len", "max_audio_len",
-    "target_audio_len", "silence_threshold", "dynamic_vad_threshold", "dynamic_no_speech_threshold",
+    "input_proxy", "whisper_backend", "openai_transcription_api_key", "openai_transcription_base_url",
+    "gemini_transcription_api_key", "gemini_transcription_base_url", "model_size", "language",
+    "openai_transcription_model", "gemini_transcription_model", "hf_model_name", "vad_threshold", "min_audio_len",
+    "max_audio_len", "target_audio_len", "silence_threshold", "dynamic_vad_threshold", "dynamic_no_speech_threshold",
     "prefix_retention_len", "filter_emoji", "filter_repetition", "filter_language_based", "transcription_context",
     "transcription_keywords", "translation_prompt", "translation_provider", "openai_key", "openai_base_url",
     "gpt_model", "google_key", "google_base_url", "gemini_model", "history_size", "translation_timeout",
@@ -261,9 +262,12 @@ def build_translator_command(
         whisper_backend,
         openai_transcription_api_key,
         openai_transcription_base_url,
+        gemini_transcription_api_key,
+        gemini_transcription_base_url,
         model_size,
         language,
         openai_transcription_model,
+        gemini_transcription_model,
         hf_model_name,
         vad_threshold,
         min_audio_len,
@@ -383,6 +387,15 @@ def build_translator_command(
             cmd.extend(["--openai-transcription-api-key", openai_transcription_api_key])
         if openai_transcription_base_url:
             cmd.extend(["--openai-transcription-base-url", openai_transcription_base_url])
+    elif whisper_backend == "Gemini Transcription API":
+        if google_key and translation_provider != "GPT":
+            cmd.extend(["--google-api-key", google_key])
+        if google_base_url and translation_provider != "GPT":
+            cmd.extend(["--google-base-url", google_base_url])
+        if gemini_transcription_api_key:
+            cmd.extend(["--gemini-transcription-api-key", gemini_transcription_api_key])
+        if gemini_transcription_base_url:
+            cmd.extend(["--gemini-transcription-base-url", gemini_transcription_base_url])
 
     if whisper_backend == "Faster-Whisper":
         cmd.append("--use-faster-whisper")
@@ -396,6 +409,9 @@ def build_translator_command(
     elif whisper_backend == "OpenAI Transcription API":
         cmd.append("--use-openai-transcription-api")
         add_arg("--openai-transcription-model", openai_transcription_model, "openai_transcription_model")
+    elif whisper_backend == "Gemini Transcription API":
+        cmd.append("--use-gemini-transcription-api")
+        add_arg("--gemini-transcription-model", gemini_transcription_model, "gemini_transcription_model")
 
     if whisper_backend == "HuggingFace ASR":
         add_arg("--model", hf_model_name)
@@ -430,9 +446,9 @@ def build_translator_command(
                 cmd.extend(["--openai-base-url", openai_base_url])
             add_arg("--gpt-model", gpt_model, "gpt_model")
         elif translation_provider == "Gemini":
-            if google_key:
+            if google_key and whisper_backend != "Gemini Transcription API":
                 cmd.extend(["--google-api-key", google_key])
-            if google_base_url:
+            if google_base_url and whisper_backend != "Gemini Transcription API":
                 cmd.extend(["--google-base-url", google_base_url])
             add_arg("--gemini-model", gemini_model, "gemini_model")
 
@@ -443,8 +459,9 @@ def build_translator_command(
             cmd.append("--use-json-result")
         if retry_if_translation_fails:
             cmd.append("--retry-if-translation-fails")
-        if processing_proxy:
-            cmd.extend(["--processing-proxy", processing_proxy])
+
+    if processing_proxy:
+        cmd.extend(["--processing-proxy", processing_proxy])
 
     # --- Output ---
     if show_timestamps:
@@ -510,9 +527,12 @@ def run_translator(
         whisper_backend,
         openai_transcription_api_key,
         openai_transcription_base_url,
+        gemini_transcription_api_key,
+        gemini_transcription_base_url,
         model_size,
         language,
         openai_transcription_model,
+        gemini_transcription_model,
         hf_model_name,
         vad_threshold,
         min_audio_len,
@@ -571,12 +591,22 @@ def run_translator(
         yield "Error: OpenAI API Key is required for OpenAI Transcription.\nPlease enter it in the Transcription or " \
               "Translation tab.\n"
         return
+    if whisper_backend == "Gemini Transcription API":
+        if translation_provider == "GPT" and not gemini_transcription_api_key:
+            yield ("Error: Gemini Transcription API Key is required when using Gemini Transcription with GPT "
+                   "Translation.\nPlease enter it in the Transcription tab.\n")
+            return
+        if not (google_key or gemini_transcription_api_key):
+            yield ("Error: Google API Key is required for Gemini Transcription.\nPlease enter it in the Transcription "
+                   "or Translation tab.\n")
+            return
 
     # --- Logic Enforcements ---
     # CLI prioritizes Gemini if google_key is present. If user explicitly selected GPT,
     # we must ensure google_key is NOT passed to avoid accidental switch.
     if translation_provider == "GPT":
         google_key = None
+        google_base_url = None
 
     # Construct command
     cmd, error = build_translator_command(input_type=input_type,
@@ -590,9 +620,12 @@ def run_translator(
                                           whisper_backend=whisper_backend,
                                           openai_transcription_api_key=openai_transcription_api_key,
                                           openai_transcription_base_url=openai_transcription_base_url,
+                                          gemini_transcription_api_key=gemini_transcription_api_key,
+                                          gemini_transcription_base_url=gemini_transcription_base_url,
                                           model_size=model_size,
                                           language=language,
                                           openai_transcription_model=openai_transcription_model,
+                                          gemini_transcription_model=gemini_transcription_model,
                                           hf_model_name=hf_model_name,
                                           vad_threshold=vad_threshold,
                                           min_audio_len=min_audio_len,
@@ -781,7 +814,8 @@ with gr.Blocks() as demo:
                 ("Whisper", "Whisper"), ("Faster-Whisper", "Faster-Whisper"), ("Simul-Streaming", "Simul-Streaming"),
                 ("Faster-Whisper & Simul-Streaming", "Faster-Whisper & Simul-Streaming"),
                 ("HuggingFace ASR", "HuggingFace ASR"),
-                (i18n.get("openai_transcription_api_option"), "OpenAI Transcription API")
+                (i18n.get("openai_transcription_api_option"), "OpenAI Transcription API"),
+                (i18n.get("gemini_transcription_api_option"), "Gemini Transcription API")
             ],
                                        label=i18n.get("transcription_type"),
                                        value=get_default("whisper_backend"))
@@ -796,18 +830,36 @@ with gr.Blocks() as demo:
                                                                placeholder=i18n.get("openai_transcription_base_url_ph"),
                                                                value=get_default("openai_transcription_base_url"),
                                                                elem_id="openai-base-url-transcription")
+            with gr.Group(visible=False) as gemini_transcription_group:
+                with gr.Row():
+                    gemini_transcription_api_key = gr.Textbox(label=i18n.get("gemini_transcription_api_key"),
+                                                              placeholder=i18n.get("gemini_transcription_api_key_ph"),
+                                                              value=get_default("gemini_transcription_api_key"),
+                                                              elem_id="gemini-key-transcription")
+                    gemini_transcription_base_url = gr.Textbox(label=i18n.get("gemini_transcription_base_url"),
+                                                               placeholder=i18n.get("gemini_transcription_base_url_ph"),
+                                                               value=get_default("gemini_transcription_base_url"),
+                                                               elem_id="gemini-base-url-transcription")
             with gr.Row():
+                # Start hidden so Gradio 6's deferred tab rendering does not force it visible on tab switches.
                 model_size = gr.Dropdown([
                     "tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en", "large",
                     "large-v1", "large-v2", "large-v3", "turbo"
                 ],
                                          label=i18n.get("model_size"),
                                          value=get_default("model_size"),
+                                         visible=False,
                                          allow_custom_value=True)
                 openai_transcription_model = gr.Dropdown(
                     ["gpt-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
                     label=i18n.get("openai_transcription_model"),
                     value=get_default("openai_transcription_model"),
+                    visible=False,
+                    allow_custom_value=True)
+                gemini_transcription_model = gr.Dropdown(
+                    ["gemini-transcribe-1", "gemini-3.5-transcribe"],
+                    label=i18n.get("gemini_transcription_model"),
+                    value=get_default("gemini_transcription_model"),
                     visible=False,
                     allow_custom_value=True)
                 hf_model_name = gr.Textbox(label=i18n.get("hf_model_name"),
@@ -867,9 +919,11 @@ with gr.Blocks() as demo:
                 with gr.Group(visible=False) as gemini_group:
                     with gr.Row():
                         google_key = gr.Textbox(label=i18n.get("google_api_key"),
-                                                placeholder=i18n.get("google_api_key_ph"))
+                                                placeholder=i18n.get("google_api_key_ph"),
+                                                elem_id="google-key-translation")
                         google_base_url = gr.Textbox(label=i18n.get("gemini_base_url"),
-                                                     placeholder=i18n.get("gemini_base_url_ph"))
+                                                     placeholder=i18n.get("gemini_base_url_ph"),
+                                                     elem_id="google-base-url-translation")
 
                     gemini_model = gr.Dropdown(["gemini-3.5-flash-lite", "gemini-3.8-flash"],
                                                label=i18n.get("gemini_model"),
@@ -982,16 +1036,22 @@ with gr.Blocks() as demo:
     # Whisper Backend Visibility
     def update_backend_visibility(choice):
         openai_visible = (choice == "OpenAI Transcription API")
+        gemini_visible = (choice == "Gemini Transcription API")
         hf_visible = (choice == "HuggingFace ASR")
         return {
             openai_transcription_model: gr.update(visible=openai_visible),
-            model_size: gr.update(visible=not openai_visible and not hf_visible),
+            gemini_transcription_model: gr.update(visible=gemini_visible),
+            model_size: gr.update(visible=not openai_visible and not gemini_visible and not hf_visible),
             openai_transcription_group: gr.update(visible=openai_visible),
+            gemini_transcription_group: gr.update(visible=gemini_visible),
             hf_model_name: gr.update(visible=hf_visible),
         }
 
-    whisper_backend.change(update_backend_visibility, whisper_backend,
-                           [openai_transcription_model, model_size, openai_transcription_group, hf_model_name])
+    backend_visibility_outputs = [
+        openai_transcription_model, gemini_transcription_model, model_size, openai_transcription_group,
+        gemini_transcription_group, hf_model_name
+    ]
+    whisper_backend.change(update_backend_visibility, whisper_backend, backend_visibility_outputs)
 
     # Translation Visibility
     def update_translation_visibility(choice):
@@ -1046,30 +1106,36 @@ with gr.Blocks() as demo:
     # Start Action
     # Read text inputs from the DOM immediately before submitting. This avoids a
     # blur/change event racing the first click after a value was entered.
-    js_start = """
-    (...args) => {
-        const currentValues = [
-            [9, "openai-key-transcription"],
-            [10, "openai-base-url-transcription"],
-            [30, "openai-key-translation"],
-            [31, "openai-base-url-translation"],
-            [38, "processing-proxy-translation"]
-        ];
-        for (const [index, id] of currentValues) {
-            const input = document.querySelector(`#${id} input, #${id} textarea`);
+    dom_sync_fields = [
+        [INPUT_KEYS.index("openai_transcription_api_key"), "openai-key-transcription"],
+        [INPUT_KEYS.index("openai_transcription_base_url"), "openai-base-url-transcription"],
+        [INPUT_KEYS.index("gemini_transcription_api_key"), "gemini-key-transcription"],
+        [INPUT_KEYS.index("gemini_transcription_base_url"), "gemini-base-url-transcription"],
+        [INPUT_KEYS.index("openai_key"), "openai-key-translation"],
+        [INPUT_KEYS.index("openai_base_url"), "openai-base-url-translation"],
+        [INPUT_KEYS.index("google_key"), "google-key-translation"],
+        [INPUT_KEYS.index("google_base_url"), "google-base-url-translation"],
+        [INPUT_KEYS.index("processing_proxy"), "processing-proxy-translation"],
+    ]
+    js_start = f"""
+    (...args) => {{
+        const currentValues = {json.dumps(dom_sync_fields)};
+        for (const [index, id] of currentValues) {{
+            const input = document.querySelector(`#${{id}} input, #${{id}} textarea`);
             if (input) args[index] = input.value;
-        }
+        }}
         return args;
-    }
+    }}
     """
 
     start_btn.click(
         run_translator,
         inputs=[
             input_type, input_url, device_rec_interval, audio_source, input_file, input_format, input_cookies,
-            input_proxy, whisper_backend, openai_transcription_api_key, openai_transcription_base_url, model_size,
-            language, openai_transcription_model, hf_model_name, vad_threshold, min_audio_len, max_audio_len,
-            target_audio_len, silence_threshold, dynamic_vad_threshold, dynamic_no_speech_threshold,
+            input_proxy, whisper_backend, openai_transcription_api_key, openai_transcription_base_url,
+            gemini_transcription_api_key, gemini_transcription_base_url, model_size, language,
+            openai_transcription_model, gemini_transcription_model, hf_model_name, vad_threshold, min_audio_len,
+            max_audio_len, target_audio_len, silence_threshold, dynamic_vad_threshold, dynamic_no_speech_threshold,
             prefix_retention_len, filter_emoji, filter_repetition, filter_language_based, transcription_context,
             transcription_keywords, translation_prompt, translation_provider, openai_key, openai_base_url, gpt_model,
             google_key, google_base_url, gemini_model, history_size, translation_timeout, processing_proxy,
@@ -1214,7 +1280,7 @@ with gr.Blocks() as demo:
         fn=None,
         inputs=all_inputs,  # Pass default values as inputs
         outputs=all_inputs,
-        js=js_load)
+        js=js_load).then(update_backend_visibility, inputs=[whisper_backend], outputs=backend_visibility_outputs)
 
 
 def main():
