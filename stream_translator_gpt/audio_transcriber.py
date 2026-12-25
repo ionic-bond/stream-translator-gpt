@@ -260,14 +260,32 @@ class OpenaiWhisper(AudioTranscriber):
         return text, tokens if tokens else None
 
 
-def _apply_hf_proxy(proxy: str):
+def _configure_hf_http(proxy: str | None):
+    if not proxy and ClientPool.verify_ssl:
+        return
     try:
         import huggingface_hub
-        session = huggingface_hub.utils.get_session()
-        session.proxies = {'http': proxy, 'https': proxy}
-        session.verify = ClientPool.verify_ssl
-    except Exception:
-        pass
+        from huggingface_hub.utils import _http
+
+        client_cls = getattr(getattr(huggingface_hub.utils, 'httpx', None), 'Client', None)
+        if client_cls is None:
+            default_client = _http.default_client_factory()
+            client_cls = type(default_client)
+            default_client.close()
+
+        client_kwargs = {
+            'follow_redirects': True,
+            'timeout': None,
+            'verify': ClientPool.verify_ssl,
+        }
+        if hasattr(_http, 'hf_request_event_hook'):
+            client_kwargs['event_hooks'] = {'request': [_http.hf_request_event_hook]}
+        if proxy:
+            client_kwargs['proxy'] = proxy
+
+        huggingface_hub.set_client_factory(lambda: client_cls(**client_kwargs))
+    except Exception as e:
+        print(f'{WARNING}Failed to configure HuggingFace HTTP client: {e}')
 
 
 class FasterWhisper(AudioTranscriber):
@@ -276,8 +294,7 @@ class FasterWhisper(AudioTranscriber):
         super().__init__(language=language, **kwargs)
         from faster_whisper import WhisperModel
 
-        if proxy:
-            _apply_hf_proxy(proxy)
+        _configure_hf_http(proxy)
         print(f'{INFO}Loading Faster-Whisper model: {model}')
         self.model = WhisperModel(model, device='auto', compute_type='auto')
 
@@ -302,8 +319,7 @@ class SimulStreaming(AudioTranscriber):
         if use_faster_whisper:
             print(f'{INFO}Loading Faster-Whisper as encoder for SimulStreaming: {model}')
             from faster_whisper import WhisperModel
-            if proxy:
-                _apply_hf_proxy(proxy)
+            _configure_hf_http(proxy)
             fw_encoder = WhisperModel(model, device='auto', compute_type='auto')
 
         print(f'{INFO}Loading SimulStreaming model: {model}')
@@ -461,8 +477,7 @@ class HFTranscriber(AudioTranscriber):
         super().__init__(language=language, **kwargs)
         from transformers import pipeline
 
-        if proxy:
-            _apply_hf_proxy(proxy)
+        _configure_hf_http(proxy)
 
         if not os.path.exists(model):
             try:

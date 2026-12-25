@@ -98,7 +98,7 @@ class ClientPool:
             return clients
 
         from openai import OpenAI
-        import httpx
+        import httpx2
 
         verify = cls._should_verify_ssl(base_url)
         for key in api_key.split(','):
@@ -110,7 +110,7 @@ class ClientPool:
                 'default_headers': {
                     'User-Agent': f'stream-translator-gpt/{__version__}'
                 },
-                'http_client': httpx.Client(proxy=proxy, verify=verify),
+                'http_client': httpx2.Client(proxy=proxy, verify=verify),
             }
             if base_url:
                 client_args['base_url'] = base_url
@@ -125,7 +125,8 @@ class ClientPool:
 
         from google import genai
 
-        http_options = {'client_args': {'verify': cls._should_verify_ssl(base_url)}}
+        # google-genai 3.x defaults to v1, which lacks AudioTranscriptionConfig and preview/-latest models.
+        http_options = {'api_version': 'v1beta', 'client_args': {'verify': cls._should_verify_ssl(base_url)}}
         if proxy:
             http_options['client_args']['proxy'] = proxy
         if base_url:
