@@ -16,6 +16,7 @@ import platformdirs
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stream_translator_gpt import __version__
+from stream_translator_gpt.common import DEBUG_MODULES
 
 
 class I18n:
@@ -103,7 +104,7 @@ INPUT_KEYS = [
     "gemini_model", "history_size", "translation_timeout", "translation_max_parallel", "processing_proxy",
     "use_json_result", "retry_if_translation_fails", "show_timestamps", "hide_transcription", "output_file",
     "output_proxy", "cqhttp_url", "cqhttp_token", "discord_hook", "telegram_token", "telegram_chat_id", "overall_proxy",
-    "extra_cli_args"
+    "debug_mode", "extra_cli_args"
 ]
 
 
@@ -179,6 +180,8 @@ def is_default_value(key, value):
     untouched fields can pick up new defaults after an upgrade."""
     default_val = get_default(key)
     if isinstance(default_val, list):
+        if isinstance(value, list):
+            return value == default_val
         default_val = ",".join(default_val)
     if value == default_val:
         return True
@@ -309,6 +312,7 @@ def build_translator_command(
         telegram_token,
         telegram_chat_id,
         overall_proxy,
+        debug_mode=None,
         extra_cli_args=None):
     cmd = [sys.executable, "-u", "-m", "stream_translator_gpt"]
 
@@ -495,6 +499,14 @@ def build_translator_command(
     if overall_proxy:
         cmd.extend(["--proxy", overall_proxy])
 
+    if debug_mode:
+        selected = set(debug_mode)
+        ordered = [m for m in DEBUG_MODULES if m in selected]
+        if len(ordered) == len(DEBUG_MODULES):
+            cmd.extend(["--debug-mode", "all"])
+        elif ordered:
+            cmd.extend(["--debug-mode", ",".join(ordered)])
+
     # --- Extra CLI Args ---
     if extra_cli_args and extra_cli_args.strip():
         try:
@@ -585,6 +597,7 @@ def run_translator(
         telegram_chat_id,
         # Overall
         overall_proxy,
+        debug_mode,
         extra_cli_args):
     global process, is_running
 
@@ -678,6 +691,7 @@ def run_translator(
                                           telegram_token=telegram_token,
                                           telegram_chat_id=telegram_chat_id,
                                           overall_proxy=overall_proxy,
+                                          debug_mode=debug_mode,
                                           extra_cli_args=extra_cli_args)
 
     if error:
@@ -1014,6 +1028,19 @@ with gr.Blocks() as demo:
 
             overall_proxy = gr.Textbox(label=i18n.get("overall_proxy"), placeholder=i18n.get("overall_proxy_ph"))
 
+            debug_mode = gr.CheckboxGroup(
+                choices=[
+                    (i18n.get("debug_filter"), "filter"),
+                    (i18n.get("debug_usage"), "usage"),
+                    (i18n.get("debug_llm"), "llm"),
+                    (i18n.get("debug_asr"), "asr"),
+                    (i18n.get("debug_slicer"), "slicer"),
+                ],
+                value=get_default("debug_mode", []),
+                label=i18n.get("debug_mode"),
+                info=i18n.get("debug_mode_info"),
+            )
+
             extra_cli_args = gr.Textbox(label=i18n.get("extra_cli_args"),
                                         placeholder=i18n.get("extra_cli_args_ph"),
                                         lines=2)
@@ -1174,7 +1201,7 @@ with gr.Blocks() as demo:
             translation_provider, openai_key, openai_base_url, gpt_model, google_key, google_base_url, gemini_model,
             history_size, translation_timeout, translation_max_parallel, processing_proxy, use_json_result,
             retry_if_translation_fails, show_timestamps, hide_transcription, output_file, output_proxy, cqhttp_url,
-            cqhttp_token, discord_hook, telegram_token, telegram_chat_id, overall_proxy, extra_cli_args
+            cqhttp_token, discord_hook, telegram_token, telegram_chat_id, overall_proxy, debug_mode, extra_cli_args
         ],
         outputs=output_box,
         concurrency_limit=1,

@@ -12,7 +12,8 @@ from scipy.io.wavfile import write as write_audio
 import numpy as np
 
 from . import filters
-from .common import TranslationTask, SAMPLE_RATE, LoopWorkerBase, sec2str, ClientPool, INFO, WARNING
+from .common import (TranslationTask, SAMPLE_RATE, LoopWorkerBase, sec2str, ClientPool, INFO, WARNING, debug_log,
+                     is_debug_enabled)
 from .simul_streaming.simul_whisper.whisper.utils import compression_ratio
 
 # Application-level bound for one history result; prompt builders reserve space for keywords as needed.
@@ -101,24 +102,40 @@ class AudioTranscriber(LoopWorkerBase):
                 if lf not in chain:
                     chain.append(lf)
 
+        debug_log('asr', f'active filters: {", ".join(f.__name__ for f in chain) or "none"}')
         return chain
 
     def filter_text(self, text: str) -> str:
+        if not text:
+            return ''
         for f in self.filter_chain:
+            before = text
             text = f(text)
+            if text and text != before:
+                debug_log('filter', f'{f.__name__}: {before!r} -> {text!r}')
         return text
 
     @property
     def supports_parallel(self) -> bool:
         return False
 
-    def _finalize_task(self, task: TranslationTask, text: str, tokens: list | None,
-                       output_queue: queue.SimpleQueue[TranslationTask]) -> str | None:
-        if self.transcription_keywords and text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(','):
+    def _finalize_task(self,
+                       task: TranslationTask,
+                       text: str,
+                       tokens: list | None,
+                       output_queue: queue.SimpleQueue[TranslationTask],
+                       elapsed: float | None = None) -> str | None:
+        raw_text = text
+        is_keyword_echo = bool(
+            self.transcription_keywords and
+            text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(','))
+        if is_keyword_echo:
             text = ""
 
         # Repetition detection: reset context if compression ratio too high OR token diversity too low
         is_repetitive = False
+        zlib_ratio = None
+        unique_ratio = None
         if text:
             zlib_ratio = compression_ratio(text)
             unique_ratio = len(set(tokens)) / len(tokens) if tokens else 1.0
@@ -126,6 +143,23 @@ class AudioTranscriber(LoopWorkerBase):
             if zlib_ratio > 1.5 or unique_ratio < 0.6:
                 self.reset_context()
                 is_repetitive = True
+
+        if is_debug_enabled('asr'):
+            time_range = f'{sec2str(task.time_range[0])} --> {sec2str(task.time_range[1])}'
+            meta = [f'{elapsed:.2f}s' if elapsed is not None else '?']
+            if tokens:
+                meta.append(f'tokens={len(tokens)}')
+            if zlib_ratio is not None:
+                meta.append(f'zlib={zlib_ratio:.2f}')
+            if tokens and unique_ratio is not None:
+                meta.append(f'unique={unique_ratio:.2f}')
+            debug_log('asr', f'{time_range} ({", ".join(meta)}) raw: {raw_text!r}')
+            if is_repetitive:
+                debug_log(
+                    'asr', f'repetition detected (zlib={zlib_ratio:.2f}, unique={unique_ratio:.2f}), resetting context')
+
+        if is_keyword_echo:
+            debug_log('filter', f'keyword_echo_filter: {raw_text!r} -> ""')
 
         task.transcript = self.filter_text(text).strip()
         if not task.transcript:
@@ -139,7 +173,10 @@ class AudioTranscriber(LoopWorkerBase):
         output_queue.put(task)
         return "" if is_repetitive else task.transcript
 
-    def _submit_task(self, task: TranslationTask) -> _PendingTranscription:
+    def _submit_task(self, task: TranslationTask, inflight: int) -> _PendingTranscription:
+        debug_log(
+            'asr', f'submit {sec2str(task.time_range[0])} --> {sec2str(task.time_range[1])} '
+            f'(inflight={inflight}/{self.max_parallel})')
         pending = _PendingTranscription(task=task, start_time=time.monotonic())
 
         def worker():
@@ -168,7 +205,11 @@ class AudioTranscriber(LoopWorkerBase):
                 if head.error is not None:
                     print(f'{WARNING}Transcription failed: {head.error}')
                 elif head.text is not None:
-                    self._finalize_task(head.task, head.text, head.tokens, output_queue)
+                    self._finalize_task(head.task,
+                                        head.text,
+                                        head.tokens,
+                                        output_queue,
+                                        elapsed=time.monotonic() - head.start_time)
             elif self._is_task_timeout(head):
                 processing_queue.popleft()
                 print(f'{WARNING}Transcription timeout ({self.timeout}s), skipping segment '
@@ -187,8 +228,13 @@ class AudioTranscriber(LoopWorkerBase):
                 break
 
             history_context = (filters.symbol_filter(previous_text) or None) if self.use_history_context else None
+            start_time = time.monotonic()
             text, tokens = self.transcribe(task.audio, history_context=history_context)
-            next_previous_text = self._finalize_task(task, text, tokens, output_queue)
+            next_previous_text = self._finalize_task(task,
+                                                     text,
+                                                     tokens,
+                                                     output_queue,
+                                                     elapsed=time.monotonic() - start_time)
             if next_previous_text is not None:
                 previous_text = next_previous_text
 
@@ -208,7 +254,7 @@ class AudioTranscriber(LoopWorkerBase):
                 if task is None:
                     eof = True
                     continue
-                processing_queue.append(self._submit_task(task))
+                processing_queue.append(self._submit_task(task, inflight=1))
 
             while not eof and len(processing_queue) < self.max_parallel:
                 try:
@@ -218,7 +264,7 @@ class AudioTranscriber(LoopWorkerBase):
                 if task is None:
                     eof = True
                     break
-                processing_queue.append(self._submit_task(task))
+                processing_queue.append(self._submit_task(task, inflight=len(processing_queue) + 1))
 
             head = processing_queue[0]
             if self.timeout > 0:
@@ -249,6 +295,8 @@ class OpenaiWhisper(AudioTranscriber):
 
     def transcribe(self, audio: np.ndarray, history_context: str | None = None) -> tuple[str, list | None]:
         initial_prompt = self.build_transcription_prompt(history_context)
+        if initial_prompt:
+            debug_log('asr', f'initial_prompt: {initial_prompt!r}')
         result = self.model.transcribe(audio,
                                        without_timestamps=True,
                                        language=self.language,
@@ -300,12 +348,16 @@ class FasterWhisper(AudioTranscriber):
 
     def transcribe(self, audio: np.ndarray, history_context: str | None = None) -> tuple[str, list | None]:
         initial_prompt = self.build_transcription_prompt(history_context)
+        if initial_prompt:
+            debug_log('asr', f'initial_prompt: {initial_prompt!r}')
         segments, info = self.model.transcribe(audio, language=self.language, initial_prompt=initial_prompt)
         text = ''
         tokens = []
         for segment in segments:
             text += segment.text
             tokens.extend(getattr(segment, 'tokens', None) or [])
+        if info is not None:
+            debug_log('asr', f'detected language={info.language} (prob={info.language_probability:.2f})')
         return text, tokens if tokens else None
 
 
@@ -323,6 +375,9 @@ class SimulStreaming(AudioTranscriber):
             fw_encoder = WhisperModel(model, device='auto', compute_type='auto')
 
         print(f'{INFO}Loading SimulStreaming model: {model}')
+        init_prompt = self.build_transcription_prompt(None)
+        if init_prompt:
+            debug_log('asr', f'init_prompt: {init_prompt!r}')
         simulstreaming_params = {
             "language": language,
             "model": model,
@@ -335,7 +390,7 @@ class SimulStreaming(AudioTranscriber):
             "beams": 1,
             "decoder_type": "greedy",
             "never_fire": False,
-            "init_prompt": self.build_transcription_prompt(None),
+            "init_prompt": init_prompt,
             "static_init_prompt": None,
             "max_context_tokens": 50,
             "logdir": None,
@@ -403,6 +458,10 @@ class RemoteOpenaiTranscriber(AudioTranscriber):
         if self.supports_parallel and self.timeout > 0:
             call_args['timeout'] = self.timeout
 
+        if is_debug_enabled('asr'):
+            params = {k: v for k, v in call_args.items() if k != 'file'}
+            debug_log('asr', f'request params: {params}')
+
         client = ClientPool.get_openai_transcription_client()
         result = client.audio.transcriptions.create(**call_args).text
         return result, None
@@ -449,6 +508,7 @@ class RemoteGeminiTranscriber(AudioTranscriber):
             config_kwargs['http_options'] = types.HttpOptions(timeout=self.timeout * 1000)
         if transcription_kwargs:
             config_kwargs['audio_transcription_config'] = types.AudioTranscriptionConfig(**transcription_kwargs)
+            debug_log('asr', f'request config: {transcription_kwargs}')
 
         client = ClientPool.get_gemini_transcription_client()
         response = client.models.generate_content(
@@ -456,6 +516,17 @@ class RemoteGeminiTranscriber(AudioTranscriber):
             contents=[types.Part.from_bytes(data=audio_buffer.getvalue(), mime_type='audio/wav')],
             config=types.GenerateContentConfig(**config_kwargs),
         )
+        if is_debug_enabled('asr') and getattr(response, 'usage_metadata', None):
+            usage_metadata = response.usage_metadata
+            parts = [f'in={getattr(usage_metadata, "prompt_token_count", None)}']
+            cached = getattr(usage_metadata, 'cached_content_token_count', None)
+            if cached is not None:
+                parts.append(f'(cached={cached})')
+            parts.append(f'out={getattr(usage_metadata, "candidates_token_count", None)}')
+            thoughts = getattr(usage_metadata, 'thoughts_token_count', None)
+            if thoughts:
+                parts.append(f'think={thoughts}')
+            debug_log('asr', f'usage {self.model} | {" ".join(parts)}')
 
         # Read transcription parts directly to avoid google-genai's non-text-part warning on response.text.
         text_parts = []
@@ -501,6 +572,8 @@ class HFTranscriber(AudioTranscriber):
         # Legacy Whisper configs reject the language argument.
         if self.language and hasattr(getattr(self.pipe, 'generation_config', None), 'lang_to_id'):
             generate_kwargs['language'] = self.language
+        if generate_kwargs:
+            debug_log('asr', f'generate_kwargs: {generate_kwargs}')
         result = self.pipe(
             {
                 'array': audio,

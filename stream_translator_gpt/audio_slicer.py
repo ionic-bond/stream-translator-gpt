@@ -7,7 +7,7 @@ import warnings
 
 import numpy as np
 
-from .common import TranslationTask, SAMPLE_RATE, FRAME_DURATION, LoopWorkerBase
+from .common import TranslationTask, SAMPLE_RATE, FRAME_DURATION, LoopWorkerBase, sec2str, debug_log
 
 warnings.filterwarnings('ignore')
 
@@ -105,32 +105,41 @@ class AudioSlicer(LoopWorkerBase):
             self.no_speech_count += 1
             self.continuous_no_speech_count += 1
         if self.speech_count and self.no_speech_count / 5 > self.speech_count:
-            self.slice()
+            speech, no_speech = self.speech_count, self.no_speech_count
+            _, time_range = self.slice()
+            debug_log(
+                'slicer', f'drop low_speech_ratio {sec2str(time_range[0])} --> {sec2str(time_range[1])} '
+                f'(speech={speech}, no_speech={no_speech})')
 
         if self.dynamic_vad_threshold:
             self.vad_prob_buffer.append(speech_prob)
             if self.counter >= self.vad_lookback_length and self.counter % self.vad_recalc_interval == 0:
                 data = np.array(self.vad_prob_buffer)
+                old_threshold = self.vad_threshold
                 new_vad_threshold = np.quantile(data, self.vad_recalc_quantile, method='linear')
                 self.vad_threshold = self.vad_threshold * 0.25 + new_vad_threshold * 0.75
                 self.vad_threshold = max(self.vad_threshold, self.min_vad_threshold)
                 self.vad_threshold = min(self.vad_threshold, self.max_vad_threshold)
                 self.vad_neg_threshold = _get_neg_threshold(self.vad_threshold)
+                debug_log(
+                    'slicer', f'vad_threshold {old_threshold:.4f} -> {self.vad_threshold:.4f} '
+                    f'(neg={self.vad_neg_threshold:.4f}, q50={new_vad_threshold:.4f})')
 
-    def should_slice(self):
+    def should_slice(self) -> str | None:
         audio_length = len(self.audio_buffer) * FRAME_DURATION
         if audio_length < self.min_audio_length:
-            return False
+            return None
         if audio_length > self.max_audio_length:
-            return True
+            return f'max_length ({audio_length:.2f}s > {self.max_audio_length:.2f}s)'
         if self.dynamic_no_speech_threshold:
             no_speech_threshold = _get_dynamic_no_speech_threshold(audio_length, self.initial_no_speech_threshold,
                                                                    self.target_audio_length)
         else:
             no_speech_threshold = self.static_no_speech_threshold
-        if self.continuous_no_speech_count * FRAME_DURATION >= no_speech_threshold:
-            return True
-        return False
+        silence_duration = self.continuous_no_speech_count * FRAME_DURATION
+        if silence_duration >= no_speech_threshold:
+            return f'silence ({silence_duration:.2f}s >= {no_speech_threshold:.2f}s)'
+        return None
 
     def slice(self):
         concatenate_buffer = self.prefix_audio_buffer + self.audio_buffer
@@ -153,9 +162,16 @@ class AudioSlicer(LoopWorkerBase):
                 output_queue.put(None)
                 break
             self.put(audio)
-            if self.should_slice():
+            reason = self.should_slice()
+            if reason:
+                speech, no_speech = self.speech_count, self.no_speech_count
                 sliced_audio, time_range = self.slice()
+                debug_log(
+                    'slicer', f'slice {sec2str(time_range[0])} --> {sec2str(time_range[1])} '
+                    f'({len(sliced_audio) / SAMPLE_RATE:.2f}s, speech={speech}, no_speech={no_speech}, '
+                    f'reason={reason})')
                 task = TranslationTask(sliced_audio, time_range)
                 output_queue.put(task)
             if self.counter % vad_reset_interval == 0:
                 self.vad.reset_states()
+                debug_log('slicer', f'vad state reset at {sec2str(self.counter * FRAME_DURATION)}')

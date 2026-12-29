@@ -17,12 +17,51 @@ FRAME_DURATION = SAMPLES_PER_FRAME / SAMPLE_RATE
 RED = '\033[91m'
 YELLOW = '\033[93m'
 GREEN = "\033[32m"
+CYAN = '\033[36m'
 BOLD = '\033[1m'
 ENDC = '\033[0m'
 
 INFO = f'{GREEN}[INFO]{ENDC} '
 WARNING = f'{YELLOW}[WARNING]{ENDC} '
 ERROR = f'{RED}[ERROR]{ENDC} '
+
+DEBUG_MODULES = ('filter', 'usage', 'llm', 'asr', 'slicer')
+_enabled_debug_modules: set[str] = set()
+
+
+def parse_debug_modules(value: str | None) -> set[str]:
+    if not value:
+        return set()
+    modules = set()
+    invalid = []
+    for item in value.split(','):
+        name = item.strip().lower()
+        if not name:
+            continue
+        if name == 'all':
+            modules.update(DEBUG_MODULES)
+        elif name in DEBUG_MODULES:
+            modules.add(name)
+        else:
+            invalid.append(name)
+    if invalid:
+        valid_str = ', '.join((*DEBUG_MODULES, 'all'))
+        raise ValueError(f'Unknown debug module(s): {", ".join(invalid)}. Valid options: {valid_str}.')
+    return modules
+
+
+def set_debug_modules(modules: set[str]):
+    global _enabled_debug_modules
+    _enabled_debug_modules = set(modules)
+
+
+def is_debug_enabled(module: str) -> bool:
+    return module in _enabled_debug_modules
+
+
+def debug_log(module: str, message: str):
+    if module in _enabled_debug_modules:
+        print(f'{CYAN}[DEBUG][{module}]{ENDC} {message}')
 
 
 class TranslationTask:

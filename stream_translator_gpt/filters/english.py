@@ -1,5 +1,7 @@
 import re
 
+from ..common import debug_log
+
 # Common Whisper silence/noise hallucinations, mostly derived from video outro
 # subtitles present in the training data.
 HALLUCINATION_KEYWORDS = [
@@ -29,15 +31,21 @@ HALLUCINATION_SENTENCES = {
 
 
 def english_filter(text: str):
+    raw_text = text
     text = re.sub(r'\[.+?\]', '', text)
     clean_text = text.strip(" .,!?!~\t\n\r").lower()
 
-    if any(keyword in clean_text for keyword in HALLUCINATION_KEYWORDS):
-        print('filter', text)
+    matched_keyword = next((keyword for keyword in HALLUCINATION_KEYWORDS if keyword in clean_text), None)
+    if matched_keyword:
+        debug_log('filter', f'english_filter (keyword: {matched_keyword}): {raw_text!r} -> ""')
         return ''
 
-    if clean_text in HALLUCINATION_SENTENCES or len(clean_text) < 3:
-        print('filter', text)
+    if clean_text in HALLUCINATION_SENTENCES:
+        debug_log('filter', f'english_filter (sentence): {raw_text!r} -> ""')
+        return ''
+
+    if len(clean_text) < 3:
+        debug_log('filter', f'english_filter (too_short): {raw_text!r} -> ""')
         return ''
 
     return text

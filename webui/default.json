@@ -57,5 +57,6 @@
     "telegram_chat_id": "",
     "processing_proxy_trans": "",
     "overall_proxy": "",
+    "debug_mode": [],
     "extra_cli_args": ""
 }

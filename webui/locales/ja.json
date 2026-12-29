@@ -107,5 +107,12 @@
     "extra_cli_args": "追加引数",
     "extra_cli_args_ph": "UI にない CLI 引数。コマンドにそのまま追加されます。",
     "hf_model_name": "モデル名",
-    "hf_model_name_ph": "例：openai/whisper-large-v3-turbo"
+    "hf_model_name_ph": "例：openai/whisper-large-v3-turbo",
+    "debug_mode": "デバッグモード",
+    "debug_mode_info": "すべて未選択にすると通常出力のみになります。",
+    "debug_filter": "filter（フィルター一致と変更）",
+    "debug_usage": "usage（トークン・キャッシュ・所要時間）",
+    "debug_llm": "llm（プロンプト・設定・生出力）",
+    "debug_asr": "asr（プロンプト・認識原文・反復検出）",
+    "debug_slicer": "slicer（スライス理由と VAD 閾値変化）"
 }

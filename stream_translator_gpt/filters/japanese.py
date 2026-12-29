@@ -1,5 +1,7 @@
 import re
 
+from ..common import debug_log
+
 HALLUCINATION_KEYWORDS = [
     '字幕作成',
     'この動画の字幕',
@@ -42,21 +44,26 @@ HALLUCINATION_SENTENCES = {
 
 
 def japanese_filter(text: str):
+    raw_text = text
     text = re.sub(r'【.+?】', '', text)
     clean_text = text.strip(" 。、！？.!?!~\t\n\r\u3000")
 
     for kw in HALLUCINATION_KEYWORDS:
         if kw in text:
-            print('filter', text)
+            debug_log('filter', f'japanese_filter (keyword: {kw}): {raw_text!r} -> ""')
             return ''
 
     for pattern in HALLUCINATION_PATTERNS:
         if pattern.search(text):
-            print('filter', text)
+            debug_log('filter', f'japanese_filter (pattern: {pattern.pattern}): {raw_text!r} -> ""')
             return ''
 
-    if clean_text in HALLUCINATION_SENTENCES or len(clean_text) < 2:
-        print('filter', text)
+    if clean_text in HALLUCINATION_SENTENCES:
+        debug_log('filter', f'japanese_filter (sentence): {raw_text!r} -> ""')
+        return ''
+
+    if len(clean_text) < 2:
+        debug_log('filter', f'japanese_filter (too_short): {raw_text!r} -> ""')
         return ''
 
     return text

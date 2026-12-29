@@ -16,7 +16,8 @@ if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     __package__ = "stream_translator_gpt"
 
-from .common import ClientPool, start_daemon_thread, is_url, WARNING, ERROR, INFO
+from .common import (ClientPool, start_daemon_thread, is_url, parse_debug_modules, set_debug_modules, WARNING, ERROR,
+                     INFO)
 from .audio_getter import StreamAudioGetter, LocalFileAudioGetter, DeviceAudioGetter
 from .audio_slicer import AudioSlicer
 from .audio_transcriber import (OpenaiWhisper, FasterWhisper, SimulStreaming, RemoteOpenaiTranscriber,
@@ -243,8 +244,8 @@ class Config:
 
     parsed_extra_body: dict[str, object] | None = dataclasses.field(default=None, init=False)
 
-    debug_mode: bool = False
-    """Enable debug mode. Print messages sent to LLM and usage info after each translation call."""
+    debug_mode: str | None = None
+    """Enable debug output for selected modules, separated by ",". Options: filter, usage, llm, asr, slicer, all."""
 
     processing_proxy: str | None = None
     """Use the specified HTTP/HTTPS/SOCKS proxy for Whisper/GPT/Gemini API, e.g. http://127.0.0.1:7890."""
@@ -383,7 +384,6 @@ def run(config: Config):
                 'timeout': config.translation_timeout,
                 'retry_if_translation_fails': config.retry_if_translation_fails,
                 'max_parallel': config.translation_max_parallel,
-                'debug_mode': config.debug_mode,
             }
             if config.google_api_key:
                 return GeminiTranslator(
@@ -717,6 +717,12 @@ def _validate_and_normalize(config: Config):
         sys.exit(1)
 
     config.parsed_extra_body = _parse_extra_body(config.extra_body)
+
+    try:
+        set_debug_modules(parse_debug_modules(config.debug_mode))
+    except ValueError as e:
+        print(f'{ERROR}{e}')
+        sys.exit(1)
 
 
 def cli():

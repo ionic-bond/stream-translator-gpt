@@ -107,5 +107,12 @@
     "extra_cli_args": "额外参数",
     "extra_cli_args_ph": "WebUI 中没有的 CLI 参数，将原样追加到命令中。",
     "hf_model_name": "模型名称",
-    "hf_model_name_ph": "例：openai/whisper-large-v3-turbo"
+    "hf_model_name_ph": "例：openai/whisper-large-v3-turbo",
+    "debug_mode": "调试模式",
+    "debug_mode_info": "全部不选时保持正常输出整洁。",
+    "debug_filter": "filter（过滤规则命中与改动）",
+    "debug_usage": "usage（token、缓存命中与耗时）",
+    "debug_llm": "llm（提示词、参数与原始回复）",
+    "debug_asr": "asr（提示词、原始识别与重复检测）",
+    "debug_slicer": "slicer（切片原因与 VAD 阈值变化）"
 }

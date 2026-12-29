@@ -7,7 +7,45 @@ from abc import abstractmethod
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
-from .common import TranslationTask, LoopWorkerBase, ClientPool, INFO
+from .common import TranslationTask, LoopWorkerBase, ClientPool, INFO, debug_log, is_debug_enabled
+
+
+def _format_openai_usage(usage) -> str:
+    prompt_tokens = getattr(usage, 'prompt_tokens', None)
+    completion_tokens = getattr(usage, 'completion_tokens', None)
+    parts = [f'in={prompt_tokens}']
+    prompt_details = getattr(usage, 'prompt_tokens_details', None)
+    if prompt_details is not None:
+        cached = getattr(prompt_details, 'cached_tokens', None)
+        cache_write = getattr(prompt_details, 'cache_write_tokens', None)
+        if cached is not None:
+            cache_parts = [f'cached={cached}']
+            if cache_write:
+                cache_parts.append(f'write={cache_write}')
+            parts.append(f'({", ".join(cache_parts)})')
+        elif cache_write:
+            parts.append(f'(write={cache_write})')
+    parts.append(f'out={completion_tokens}')
+    completion_details = getattr(usage, 'completion_tokens_details', None)
+    if completion_details is not None:
+        reasoning = getattr(completion_details, 'reasoning_tokens', None)
+        if reasoning:
+            parts.append(f'reason={reasoning}')
+    return ' '.join(parts)
+
+
+def _format_gemini_usage(usage_metadata) -> str:
+    prompt_tokens = getattr(usage_metadata, 'prompt_token_count', None)
+    completion_tokens = getattr(usage_metadata, 'candidates_token_count', None)
+    parts = [f'in={prompt_tokens}']
+    cached = getattr(usage_metadata, 'cached_content_token_count', None)
+    if cached is not None:
+        parts.append(f'(cached={cached})')
+    parts.append(f'out={completion_tokens}')
+    thoughts = getattr(usage_metadata, 'thoughts_token_count', None)
+    if thoughts:
+        parts.append(f'think={thoughts}')
+    return ' '.join(parts)
 
 
 # The double quotes in the values of JSON have not been escaped, so manual escaping is necessary.
@@ -60,8 +98,7 @@ class LLMTranslator(LoopWorkerBase):
                  use_json_result: bool,
                  timeout: int,
                  retry_if_translation_fails: bool,
-                 max_parallel: int = 10,
-                 debug_mode: bool = False) -> None:
+                 max_parallel: int = 10) -> None:
         print(f'{INFO}Using {model} API as translation engine.')
         self.model = model
         self.prompt = prompt
@@ -70,9 +107,14 @@ class LLMTranslator(LoopWorkerBase):
         self.timeout = timeout
         self.retry_if_translation_fails = retry_if_translation_fails
         self.max_parallel = max_parallel
-        self.debug_mode = debug_mode
         self.processing_queue = deque()
         self.recent_transcripts = deque(maxlen=history_size) if history_size else None
+
+    def _log_usage(self, elapsed: float, usage_text: str):
+        if is_debug_enabled('usage'):
+            debug_log('usage', f'{self.model} {elapsed:.2f}s | {usage_text}')
+        elif is_debug_enabled('llm'):
+            debug_log('llm', f'usage {self.model} {elapsed:.2f}s | {usage_text}')
 
     def _build_messages(self, translation_task: TranslationTask):
         system_prompt = 'You are a professional translator.'
@@ -201,9 +243,6 @@ class GPTTranslator(LLMTranslator):
         match = re.match(r'^gpt-(\d+(?:\.\d+)?)', self.model.lower())
         # Modern GPT models use developer instructions; keep system for other compatible models.
         instruction_role = 'developer' if match and float(match.group(1)) >= 5.0 else 'system'
-        if self.debug_mode:
-            print(f'{INFO}[{instruction_role.capitalize()}] {system_prompt}')
-            print(f'{INFO}[User] {user_content}')
         messages = [{'role': instruction_role, 'content': system_prompt}]
         messages.append({'role': 'user', 'content': user_content})
 
@@ -237,11 +276,22 @@ class GPTTranslator(LLMTranslator):
             if self.extra_body is not None:
                 kwargs["extra_body"] = self.extra_body
 
-            completion = client.chat.completions.create(**kwargs)
+            if is_debug_enabled('llm'):
+                debug_log('llm', f'[{instruction_role.capitalize()}] {system_prompt}')
+                debug_log('llm', f'[User] {user_content}')
+                req_params = {k: v for k, v in kwargs.items() if k not in ('model', 'messages')}
+                if req_params:
+                    debug_log('llm', f'[Params] {req_params}')
 
-            translation_task.translation = completion.choices[0].message.content
-            if self.debug_mode and hasattr(completion, 'usage') and completion.usage:
-                print(f'{INFO}[Usage] {completion.usage}')
+            start_time = time.monotonic()
+            completion = client.chat.completions.create(**kwargs)
+            elapsed = time.monotonic() - start_time
+
+            raw_translation = completion.choices[0].message.content
+            debug_log('llm', f'[Raw] {raw_translation!r}')
+            if hasattr(completion, 'usage') and completion.usage:
+                self._log_usage(elapsed, _format_openai_usage(completion.usage))
+            translation_task.translation = raw_translation
             if self.use_json_result:
                 translation_task.translation = _parse_json_completion(translation_task.translation)
             translation_task.translation = self._validate_translation(translation_task.translation)
@@ -283,9 +333,6 @@ class GeminiTranslator(LLMTranslator):
         client = ClientPool.get_google_client()
 
         system_prompt, user_content = self._build_messages(translation_task)
-        if self.debug_mode:
-            print(f'{INFO}[System] {system_prompt}')
-            print(f'{INFO}[User] {user_content}')
         messages = [{'role': 'user', 'parts': [{'text': user_content}]}]
 
         config_kwargs = {
@@ -310,11 +357,24 @@ class GeminiTranslator(LLMTranslator):
             config_kwargs['thinking_config'] = thinking_config
         config = types.GenerateContentConfig(**config_kwargs)
 
+        if is_debug_enabled('llm'):
+            debug_log('llm', f'[System] {system_prompt}')
+            debug_log('llm', f'[User] {user_content}')
+            req_params = {
+                k: v for k, v in config_kwargs.items()
+                if k not in ('system_instruction', 'safety_settings', 'automatic_function_calling')
+            }
+            debug_log('llm', f'[Params] {req_params}')
+
         try:
+            start_time = time.monotonic()
             response = client.models.generate_content(model=self.model, contents=messages, config=config)
-            translation_task.translation = response.text
-            if self.debug_mode and hasattr(response, 'usage_metadata') and response.usage_metadata:
-                print(f'{INFO}[Usage] {response.usage_metadata}')
+            elapsed = time.monotonic() - start_time
+            raw_translation = response.text
+            debug_log('llm', f'[Raw] {raw_translation!r}')
+            if hasattr(response, 'usage_metadata') and response.usage_metadata:
+                self._log_usage(elapsed, _format_gemini_usage(response.usage_metadata))
+            translation_task.translation = raw_translation
             if self.use_json_result:
                 translation_task.translation = _parse_json_completion(translation_task.translation)
             translation_task.translation = self._validate_translation(translation_task.translation)

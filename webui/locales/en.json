@@ -107,5 +107,12 @@
     "extra_cli_args": "Extra Arguments",
     "extra_cli_args_ph": "CLI arguments not available in the UI. They will be appended to the command as-is.",
     "hf_model_name": "Model Name",
-    "hf_model_name_ph": "e.g. openai/whisper-large-v3-turbo"
+    "hf_model_name_ph": "e.g. openai/whisper-large-v3-turbo",
+    "debug_mode": "Debug Mode",
+    "debug_mode_info": "Leave all unchecked to keep normal output clean.",
+    "debug_filter": "filter (matched rules & changes)",
+    "debug_usage": "usage (tokens, cache & latency)",
+    "debug_llm": "llm (prompts, params & raw output)",
+    "debug_asr": "asr (prompts, raw text & repeats)",
+    "debug_slicer": "slicer (slice reasons & VAD changes)"
 }
