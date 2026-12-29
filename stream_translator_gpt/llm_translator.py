@@ -316,6 +316,9 @@ class GeminiTranslator(LLMTranslator):
         if model.startswith('gemini-2.5-flash-lite'):
             return types.ThinkingConfig(thinking_budget=0)
 
+        if model.startswith('gemini-helium'):
+            return types.ThinkingConfig(thinking_level='minimal')
+
         version_match = re.match(r'gemini-(\d+)(?:\.(\d+))?', model)
         if version_match:
             version = (int(version_match.group(1)), int(version_match.group(2) or 0))

@@ -964,7 +964,7 @@ with gr.Blocks() as demo:
                                                      placeholder=i18n.get("gemini_base_url_ph"),
                                                      elem_id="google-base-url-translation")
 
-                    gemini_model = gr.Dropdown(["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+                    gemini_model = gr.Dropdown(["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium"],
                                                label=i18n.get("gemini_model"),
                                                value=get_default("gemini_model"),
                                                allow_custom_value=True)

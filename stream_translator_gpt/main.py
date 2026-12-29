@@ -197,7 +197,7 @@ class Config:
     """Customize the API endpoint of Google for Gemini translation."""
 
     gemini_model: str = 'gemini-3.5-flash-lite'
-    """Google's Gemini model name, gemini-3.5-flash-lite / gemini-3.8-flash."""
+    """Google's Gemini model name, gemini-3.5-flash-lite / gemini-3.8-flash / gemini-helium."""
 
     translation_history_size: int = 3
     """The number of previous transcripts sent as context when calling the LLM API. It is recommended to disable
