@@ -364,7 +364,8 @@ class GeminiTranslator(LLMTranslator):
             debug_log('llm', f'[System] {system_prompt}')
             debug_log('llm', f'[User] {user_content}')
             req_params = {
-                k: v for k, v in config_kwargs.items()
+                k: v
+                for k, v in config_kwargs.items()
                 if k not in ('system_instruction', 'safety_settings', 'automatic_function_calling')
             }
             debug_log('llm', f'[Params] {req_params}')

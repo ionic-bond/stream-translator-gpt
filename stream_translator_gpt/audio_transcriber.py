@@ -126,9 +126,8 @@ class AudioTranscriber(LoopWorkerBase):
                        output_queue: queue.SimpleQueue[TranslationTask],
                        elapsed: float | None = None) -> str | None:
         raw_text = text
-        is_keyword_echo = bool(
-            self.transcription_keywords and
-            text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(','))
+        is_keyword_echo = bool(self.transcription_keywords and
+                               text.strip().rstrip(',') == self.transcription_keywords.strip().rstrip(','))
         if is_keyword_echo:
             text = ""
 
@@ -155,8 +154,8 @@ class AudioTranscriber(LoopWorkerBase):
                 meta.append(f'unique={unique_ratio:.2f}')
             debug_log('asr', f'{time_range} ({", ".join(meta)}) raw: {raw_text!r}')
             if is_repetitive:
-                debug_log(
-                    'asr', f'repetition detected (zlib={zlib_ratio:.2f}, unique={unique_ratio:.2f}), resetting context')
+                debug_log('asr',
+                          f'repetition detected (zlib={zlib_ratio:.2f}, unique={unique_ratio:.2f}), resetting context')
 
         if is_keyword_echo:
             debug_log('filter', f'keyword_echo_filter: {raw_text!r} -> ""')
